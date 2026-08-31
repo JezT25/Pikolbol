@@ -30,6 +30,8 @@ public:
   void decrementSetScoreB();
   void resetSetScoreB();
 
+  void advancePickleballSetScore(bool initialDisplayA);
+
 private:
   ScoreModel() = default;
 
@@ -37,6 +39,9 @@ private:
   uint8_t scoreB_ = 0;
   uint8_t setScoreA_ = cfg::DISPLAY_OFF_VALUE;
   uint8_t setScoreB_ = cfg::DISPLAY_OFF_VALUE;
+  bool pickleballSetScoreStarted_ = false;
+  bool pickleballSetScoreOnA_ = true;
+  uint8_t pickleballSetScoreValue_ = 2;
 
   uint8_t clampIncrement(uint8_t value, uint8_t maxVal);
   uint8_t clampDecrement(uint8_t value, uint8_t minVal);

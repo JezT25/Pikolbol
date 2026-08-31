@@ -10,6 +10,9 @@ void ScoreModel::resetPowerOnState() {
   scoreB_ = 0;
   setScoreA_ = cfg::DISPLAY_OFF_VALUE;
   setScoreB_ = cfg::DISPLAY_OFF_VALUE;
+  pickleballSetScoreStarted_ = false;
+  pickleballSetScoreOnA_ = true;
+  pickleballSetScoreValue_ = 2;
 }
 
 uint8_t ScoreModel::scoreA() const { return scoreA_; }
@@ -74,3 +77,24 @@ void ScoreModel::decrementSetScoreB() {
 }
 
 void ScoreModel::resetSetScoreB() { setScoreB_ = cfg::SET_SCORE_MIN; }
+
+void ScoreModel::advancePickleballSetScore(bool initialDisplayA) {
+  if (!pickleballSetScoreStarted_) {
+    pickleballSetScoreStarted_ = true;
+    pickleballSetScoreOnA_ = initialDisplayA;
+    pickleballSetScoreValue_ = 2;
+  } else if (pickleballSetScoreValue_ == 1) {
+    pickleballSetScoreValue_ = 2;
+  } else {
+    pickleballSetScoreOnA_ = !pickleballSetScoreOnA_;
+    pickleballSetScoreValue_ = 1;
+  }
+
+  if (pickleballSetScoreOnA_) {
+    setScoreA_ = pickleballSetScoreValue_;
+    setScoreB_ = cfg::DISPLAY_OFF_VALUE;
+  } else {
+    setScoreA_ = cfg::DISPLAY_OFF_VALUE;
+    setScoreB_ = pickleballSetScoreValue_;
+  }
+}

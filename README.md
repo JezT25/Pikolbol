@@ -11,16 +11,18 @@ Wiring image moved into docs assets for a cleaner root folder:
 ## Pin Map Used by Firmware
 
 - Data bus: D0, D1, D2, D3
-- 4028 decoder select bits: D8 (bit1/A), D9 (bit2/B), D10 (bit4/C)
+- 4028 decoder select bits: D5 (bit1/A), D6 (bit2/B), D7 (bit4/C)
 - Latch or trigger pin: D4
-- Switches: D5 score A, D6 score B, D7 set A, A0 set B
+- Switches: D8 score A, D9 score B, D10 set A, A1 set B
 
-Note: A0 is handled as analog input in code. If your resistor network is different, tune ANALOG_BUTTON_PRESSED_THRESHOLD in src/Config.h.
+Note: The provided spec lists D8 for both score A and set-score A. The firmware uses D10 for set-score A so each switch has a unique input. On ESP8266 NodeMCU boards, A1 is aliased to A0 in code because typical boards expose only A0.
+
+Note: A1/A0 is handled as analog input in code. If your resistor network is different, tune ANALOG_BUTTON_PRESSED_THRESHOLD in src/Config.h.
 
 Digital switch wiring mode is configurable in src/Config.h:
 
 - DIGITAL_SWITCH_USE_INTERNAL_PULLUP = true and DIGITAL_SWITCH_ACTIVE_LOW = true:
-	switch connects pin to GND when pressed (recommended for D5, D6, D7)
+	switch connects pin to GND when pressed (recommended for digital switch inputs)
 - DIGITAL_SWITCH_USE_INTERNAL_PULLUP = false and DIGITAL_SWITCH_ACTIVE_LOW = false:
 	switch drives HIGH when pressed and uses external pull-down
 
@@ -41,23 +43,33 @@ Digital switch wiring mode is configurable in src/Config.h:
 - score_B = 0
 - set_score_A = OFF (data value >= 10)
 - set_score_B = OFF (data value >= 10)
-- Press behavior for each switch:
-- Press under 1 second: increment
-- Press over 1 second and under 2 seconds: decrement
-- Press over 2 seconds: reset to 0
+- Startup mode selection:
+- Default mode is pickleball mode
+- Hold both set-score switches during power-up or reboot to use universal scoreboard mode
+- score_A and score_B start at 0 in both modes
+- set_score_A and set_score_B start OFF in both modes
+- Score press behavior:
+- Press under 0.5 second: increment
+- Press 0.5 second or longer and under 3 seconds: decrement
+- Press 3 seconds or longer: reset to 0
 - Post-update D4 behavior:
-- Short press: LOW 250 ms then HIGH
-- Medium press: LOW 250 ms, HIGH 250 ms, LOW 250 ms, then HIGH
+- Short press: LOW 150 ms then HIGH
+- Medium press: LOW 150 ms, HIGH 150 ms, LOW 150 ms, then HIGH
 - Long press: LOW until release, then HIGH
+- Pickleball set-score behavior:
+- The first set-score press displays 2 on the pressed side and blanks the other side
+- Later set-score presses advance the active display through the alternating sequence 1, 2, then the opposite side 1, 2
+- Universal set-score behavior:
+- Set-score switches use the same short, medium, and long press behavior as score switches
 - Value bounds:
 - score_A and score_B: 0 to 99
-- set_score_A and set_score_B: 0 to 10
+- set_score_A and set_score_B in universal mode: 0 to 10, where 10 displays off
 
 ## Display Protocol (Per Digit)
 
 1. Keep D4 HIGH as idle.
 2. Set data bus D0-D3 with desired BCD value.
-3. Set decoder select bits on D8, D9, D10.
+3. Set decoder select bits on D5, D6, D7.
 4. Pull D4 LOW for 1 ms.
 5. Return D4 HIGH.
 
@@ -147,13 +159,15 @@ OFF digit rule:
 3. score_A shows 00.
 4. score_B shows 00.
 5. set_score_A and set_score_B are blank/off.
-6. Press score A briefly (<1 s): score A increments by 1.
+6. Press score A briefly (<0.5 s): score A increments by 1.
 7. Press score A for about 1.2 s then release: score A decrements by 1.
-8. Press score A for over 2 s: score A resets to 00 and D4 hold behavior occurs.
-9. Repeat same pattern for score B, set A, set B.
-10. Confirm value clamping:
-11. score fields do not exceed 99 and do not go below 0.
-12. set fields do not exceed 10 and do not go below 0.
+8. Press score A for over 3 s: score A resets to 00 and D4 hold behavior occurs.
+9. Repeat same pattern for score B.
+10. In pickleball mode, press either set-score switch and confirm only one set-score display is active, starting with 2 on the pressed side.
+11. Power up while holding both set-score switches to enter universal mode, then repeat the same short, medium, and long press checks for set A and set B.
+12. Confirm value clamping:
+13. score fields do not exceed 99 and do not go below 0.
+14. set fields in universal mode do not exceed 10 and do not go below 0.
 
 ### 9. If Set-B (A0) Button Does Not Work Reliably
 
@@ -188,7 +202,7 @@ OFF digit rule:
 ### Display flicker or wrong digit updates
 
 1. Recheck D0-D3 order.
-2. Recheck decoder bit wiring D8, D9, D10.
+2. Recheck decoder bit wiring D5, D6, D7.
 3. Recheck D4 latch line.
 4. Verify ground reference is common.
 

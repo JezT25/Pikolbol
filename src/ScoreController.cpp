@@ -22,7 +22,8 @@ ScoreController::ScoreController()
       cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
       cfg::DIGITAL_SWITCH_ACTIVE_LOW),
       model_(ScoreModel::instance()),
-      display_(DisplayDriver::instance()) {}
+      display_(DisplayDriver::instance()),
+      mode_(ScoreboardMode::Pickleball) {}
 
 ScoreController& ScoreController::instance() {
   static ScoreController controller;
@@ -36,6 +37,10 @@ void ScoreController::begin() {
   scoreBButton_.begin();
   setScoreAButton_.begin();
   setScoreBButton_.begin();
+
+  mode_ = (setScoreAButton_.isPressed() && setScoreBButton_.isPressed())
+      ? ScoreboardMode::Universal
+      : ScoreboardMode::Pickleball;
 
   model_.resetPowerOnState();
   refreshDisplay();
@@ -86,6 +91,11 @@ void ScoreController::handleScoreBPress(PressType press) {
 }
 
 void ScoreController::handleSetScoreAPress(PressType press) {
+  if (mode_ == ScoreboardMode::Pickleball) {
+    handlePickleballSetScorePress(press, true);
+    return;
+  }
+
   if (press == PressType::Short) {
     model_.incrementSetScoreA();
   } else if (press == PressType::Medium) {
@@ -101,6 +111,11 @@ void ScoreController::handleSetScoreAPress(PressType press) {
 }
 
 void ScoreController::handleSetScoreBPress(PressType press) {
+  if (mode_ == ScoreboardMode::Pickleball) {
+    handlePickleballSetScorePress(press, false);
+    return;
+  }
+
   if (press == PressType::Short) {
     model_.incrementSetScoreB();
   } else if (press == PressType::Medium) {
@@ -113,6 +128,15 @@ void ScoreController::handleSetScoreBPress(PressType press) {
 
   refreshDisplay();
   applyPostDisplayHold(press, setScoreBButton_);
+}
+
+void ScoreController::handlePickleballSetScorePress(PressType press, bool initialDisplayA) {
+  if (press == PressType::None) {
+    return;
+  }
+
+  model_.advancePickleballSetScore(initialDisplayA);
+  refreshDisplay();
 }
 
 void ScoreController::update() {

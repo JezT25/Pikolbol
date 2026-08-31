@@ -12,6 +12,11 @@ public:
   void update();
 
 private:
+  enum class ScoreboardMode : uint8_t {
+    Pickleball,
+    Universal
+  };
+
   ScoreController();
 
   ButtonInput scoreAButton_;
@@ -21,6 +26,7 @@ private:
 
   ScoreModel& model_;
   DisplayDriver& display_;
+  ScoreboardMode mode_;
 
   void refreshDisplay();
 
@@ -28,6 +34,7 @@ private:
   void handleScoreBPress(PressType press);
   void handleSetScoreAPress(PressType press);
   void handleSetScoreBPress(PressType press);
+  void handlePickleballSetScorePress(PressType press, bool initialDisplayA);
 
   void applyPostDisplayHold(PressType press, const ButtonInput& sourceButton);
 };

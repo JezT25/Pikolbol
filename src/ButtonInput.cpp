@@ -7,6 +7,7 @@ ButtonInput::ButtonInput(uint8_t pin, bool analogMode, bool useInternalPullup, b
       activeLow_(activeLow),
       lastRawState_(HIGH),
       stablePressed_(false),
+      ignoreUntilReleased_(false),
       longPressFired_(false),
       lastDebounceAtMs_(0),
       pressedAtMs_(0) {}
@@ -17,6 +18,8 @@ void ButtonInput::begin() {
   }
   lastRawState_ = readPressedRaw();
   stablePressed_ = lastRawState_;
+  ignoreUntilReleased_ = false;
+  pressedAtMs_ = millis();
 }
 
 bool ButtonInput::readPressedRaw() const {
@@ -39,6 +42,15 @@ PressType ButtonInput::poll() {
     return PressType::None;
   }
 
+  if (ignoreUntilReleased_) {
+    if (!rawPressed) {
+      stablePressed_ = false;
+      ignoreUntilReleased_ = false;
+      longPressFired_ = false;
+    }
+    return PressType::None;
+  }
+
   if (rawPressed && !stablePressed_) {
     stablePressed_ = true;
     longPressFired_ = false;
@@ -48,7 +60,7 @@ PressType ButtonInput::poll() {
 
   if (rawPressed && stablePressed_ && !longPressFired_) {
     const unsigned long heldMs = millis() - pressedAtMs_;
-    if (heldMs > cfg::LONG_PRESS_MAX_MS) {
+    if (heldMs >= cfg::LONG_PRESS_MIN_MS) {
       longPressFired_ = true;
       return PressType::Long;
     }
@@ -64,13 +76,17 @@ PressType ButtonInput::poll() {
 
     const unsigned long heldMs = millis() - pressedAtMs_;
 
-    if (heldMs > cfg::SHORT_PRESS_MAX_MS) {
+    if (heldMs >= cfg::SHORT_PRESS_MAX_MS) {
       return PressType::Medium;
     }
     return PressType::Short;
   }
 
   return PressType::None;
+}
+
+bool ButtonInput::isPressed() const {
+  return readPressedRaw();
 }
 
 uint8_t ButtonInput::pin() const {
