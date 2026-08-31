@@ -7,7 +7,6 @@ ButtonInput::ButtonInput(uint8_t pin, bool analogMode, bool useInternalPullup, b
       activeLow_(activeLow),
       lastRawState_(HIGH),
       stablePressed_(false),
-      ignoreUntilReleased_(false),
       longPressFired_(false),
       lastDebounceAtMs_(0),
       pressedAtMs_(0) {}
@@ -18,7 +17,6 @@ void ButtonInput::begin() {
   }
   lastRawState_ = readPressedRaw();
   stablePressed_ = lastRawState_;
-  ignoreUntilReleased_ = false;
   pressedAtMs_ = millis();
 }
 
@@ -39,15 +37,6 @@ PressType ButtonInput::poll() {
   }
 
   if ((millis() - lastDebounceAtMs_) < cfg::DEBOUNCE_MS) {
-    return PressType::None;
-  }
-
-  if (ignoreUntilReleased_) {
-    if (!rawPressed) {
-      stablePressed_ = false;
-      ignoreUntilReleased_ = false;
-      longPressFired_ = false;
-    }
     return PressType::None;
   }
 

@@ -33,7 +33,6 @@ private:
   bool activeLow_;
   bool lastRawState_;
   bool stablePressed_;
-  bool ignoreUntilReleased_;
   bool longPressFired_;
   unsigned long lastDebounceAtMs_;
   unsigned long pressedAtMs_;
