@@ -23,7 +23,11 @@ ScoreController::ScoreController()
       cfg::DIGITAL_SWITCH_ACTIVE_LOW),
       model_(ScoreModel::instance()),
       display_(DisplayDriver::instance()),
-      mode_(ScoreboardMode::Pickleball) {}
+      mode_(ScoreboardMode::Pickleball),
+      suppressScoreButtons_(false),
+      pairingModeDisplayed_(false),
+      pairingFeedbackActive_(false),
+      pairingFeedbackUntilMs_(0) {}
 
 ScoreController& ScoreController::instance() {
   static ScoreController controller;
@@ -32,6 +36,7 @@ ScoreController& ScoreController::instance() {
 
 void ScoreController::begin() {
   display_.begin();
+  remote_.begin();
 
   scoreAButton_.begin();
   scoreBButton_.begin();
@@ -47,6 +52,14 @@ void ScoreController::begin() {
 }
 
 void ScoreController::refreshDisplay() {
+  if (pairingFeedbackActive_) {
+    display_.showPairingComplete();
+    return;
+  }
+  if (remote_.isPairingWindowOpen()) {
+    display_.showPairingMode();
+    return;
+  }
   display_.drawAll(model_.scoreA(), model_.scoreB(), model_.setScoreA(), model_.setScoreB());
 }
 
@@ -60,7 +73,7 @@ void ScoreController::applyPostDisplayHold(PressType press, const ButtonInput& s
   }
 }
 
-void ScoreController::handleScoreAPress(PressType press) {
+void ScoreController::handleScoreAPress(PressType press, bool remote) {
   if (press == PressType::Short) {
     model_.incrementScoreA();
   } else if (press == PressType::Medium) {
@@ -72,10 +85,12 @@ void ScoreController::handleScoreAPress(PressType press) {
   }
 
   refreshDisplay();
-  applyPostDisplayHold(press, scoreAButton_);
+  if (!remote) {
+    applyPostDisplayHold(press, scoreAButton_);
+  }
 }
 
-void ScoreController::handleScoreBPress(PressType press) {
+void ScoreController::handleScoreBPress(PressType press, bool remote) {
   if (press == PressType::Short) {
     model_.incrementScoreB();
   } else if (press == PressType::Medium) {
@@ -87,10 +102,12 @@ void ScoreController::handleScoreBPress(PressType press) {
   }
 
   refreshDisplay();
-  applyPostDisplayHold(press, scoreBButton_);
+  if (!remote) {
+    applyPostDisplayHold(press, scoreBButton_);
+  }
 }
 
-void ScoreController::handleSetScoreAPress(PressType press) {
+void ScoreController::handleSetScoreAPress(PressType press, bool remote) {
   if (mode_ == ScoreboardMode::Pickleball) {
     handlePickleballSetScorePress(press, true);
     return;
@@ -107,10 +124,12 @@ void ScoreController::handleSetScoreAPress(PressType press) {
   }
 
   refreshDisplay();
-  applyPostDisplayHold(press, setScoreAButton_);
+  if (!remote) {
+    applyPostDisplayHold(press, setScoreAButton_);
+  }
 }
 
-void ScoreController::handleSetScoreBPress(PressType press) {
+void ScoreController::handleSetScoreBPress(PressType press, bool remote) {
   if (mode_ == ScoreboardMode::Pickleball) {
     handlePickleballSetScorePress(press, false);
     return;
@@ -127,7 +146,9 @@ void ScoreController::handleSetScoreBPress(PressType press) {
   }
 
   refreshDisplay();
-  applyPostDisplayHold(press, setScoreBButton_);
+  if (!remote) {
+    applyPostDisplayHold(press, setScoreBButton_);
+  }
 }
 
 void ScoreController::handlePickleballSetScorePress(PressType press, bool initialDisplayA) {
@@ -140,8 +161,67 @@ void ScoreController::handlePickleballSetScorePress(PressType press, bool initia
 }
 
 void ScoreController::update() {
-  handleScoreAPress(scoreAButton_.poll());
-  handleScoreBPress(scoreBButton_.poll());
+  const bool bothScoreButtonsPressed = scoreAButton_.isPressed() && scoreBButton_.isPressed();
+  if (bothScoreButtonsPressed) {
+    suppressScoreButtons_ = true;
+  }
+
+  RemoteCommand command;
+  while (remote_.poll(bothScoreButtonsPressed, command)) {
+    applyRemoteCommand(command.button, command.press);
+  }
+
+  const PressType scoreAPress = scoreAButton_.poll();
+  const PressType scoreBPress = scoreBButton_.poll();
+  if (!suppressScoreButtons_) {
+    handleScoreAPress(scoreAPress);
+    handleScoreBPress(scoreBPress);
+  }
+  if (!scoreAButton_.isPressed() && !scoreBButton_.isPressed()) {
+    suppressScoreButtons_ = false;
+  }
   handleSetScoreAPress(setScoreAButton_.poll());
   handleSetScoreBPress(setScoreBButton_.poll());
+
+  const bool pairingComplete = remote_.consumePairingComplete();
+  const bool pairingWindowOpen = remote_.isPairingWindowOpen();
+  if (pairingWindowOpen != pairingModeDisplayed_) {
+    pairingModeDisplayed_ = pairingWindowOpen;
+    if (!pairingComplete && !pairingFeedbackActive_) {
+      refreshDisplay();
+    }
+  }
+
+  if (pairingComplete) {
+    display_.showPairingComplete();
+    pairingFeedbackActive_ = true;
+    pairingFeedbackUntilMs_ = millis() + 1500;
+  }
+
+  if (pairingFeedbackActive_ &&
+      static_cast<int32_t>(millis() - pairingFeedbackUntilMs_) >= 0) {
+    pairingFeedbackActive_ = false;
+    refreshDisplay();
+  }
+}
+
+void ScoreController::applyRemoteCommand(uint8_t button, PressType press) {
+  if (button == 4) {
+    if (press == PressType::Short) {
+      mode_ = mode_ == ScoreboardMode::Pickleball
+          ? ScoreboardMode::Universal
+          : ScoreboardMode::Pickleball;
+    }
+    return;
+  }
+
+  if (button == 0) {
+    handleScoreAPress(press, true);
+  } else if (button == 1) {
+    handleScoreBPress(press, true);
+  } else if (button == 2) {
+    handleSetScoreAPress(press, true);
+  } else if (button == 3) {
+    handleSetScoreBPress(press, true);
+  }
 }

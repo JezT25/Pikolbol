@@ -11,6 +11,8 @@ public:
 
   // Draw complete scoreboard state.
   void drawAll(uint8_t scoreA, uint8_t scoreB, uint8_t setScoreA, uint8_t setScoreB);
+  void showPairingMode();
+  void showPairingComplete();
 
   // Post-action hold behavior from the specification.
   void holdShortPress();

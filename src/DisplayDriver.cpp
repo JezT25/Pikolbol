@@ -61,6 +61,14 @@ void DisplayDriver::drawAll(uint8_t scoreA, uint8_t scoreB, uint8_t setScoreA, u
   pushDigit(cfg::DEC_SCORE_B_TENS, scoreBTens);
 }
 
+void DisplayDriver::showPairingComplete() {
+  drawAll(88, 88, cfg::DISPLAY_OFF_VALUE, cfg::DISPLAY_OFF_VALUE);
+}
+
+void DisplayDriver::showPairingMode() {
+  drawAll(11, 11, cfg::DISPLAY_OFF_VALUE, cfg::DISPLAY_OFF_VALUE);
+}
+
 void DisplayDriver::holdShortPress() {
   digitalWrite(cfg::LATCH_PIN, LOW);
   delay(cfg::POST_UPDATE_HOLD_MS);

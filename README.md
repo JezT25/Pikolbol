@@ -65,6 +65,48 @@ Digital switch wiring mode is configurable in src/Config.h:
 - score_A and score_B: 0 to 99
 - set_score_A and set_score_B in universal mode: 0 to 10, where 10 displays off
 
+## ESP-NOW Remote Controller
+
+The standalone remote firmware is in `RemoteController/RemoteController.ino`.
+Flash it to a second NodeMCU using the same ESP8266 board package and NodeMCU
+board selection. The scoreboard and remote are two separate sketches and must
+be uploaded to their respective NodeMCU boards. The remote button assignments
+are:
+
+- D1: score A
+- D2: score B
+- D5: set score A
+- D6: set score B
+- D7: operating mode (short press toggles pickleball/universal mode)
+- D0: battery-status output
+- A0: battery voltage sense
+
+Wire each button between its pin and GND. Measure the battery through an
+external voltage divider; the default firmware assumes a 2:1 divider and a
+single-cell Li-ion battery range of 3.3 V (0%) to 4.2 V (100%). Never connect
+a battery directly to A0. For the default 2:1 ratio, use equal-value divider
+resistors: battery positive to the upper resistor, the midpoint to A0, and the
+lower resistor to GND. Connect NodeMCU and battery grounds together. Confirm
+that the divider output stays below the A0 maximum for your specific board.
+Adjust `BATTERY_DIVIDER_RATIO`,
+`BATTERY_EMPTY_VOLTS`, and `BATTERY_FULL_VOLTS` in the remote sketch to match
+the battery and divider. The D0 output is HIGH continuously at 90% or above,
+blinks slowly from 80% through 89%, and blinks quickly below 80%. For a status
+LED, wire D0 through a current-limiting resistor to the LED and then GND; D0 is
+a logic output, not a power supply for a buzzer or other load.
+
+To pair, hold the scoreboard's local score-A and score-B buttons together for
+five seconds to open a 60-second pairing window. During that window, hold the
+remote's mode button for at least five seconds. The remote repeats the pairing
+request until the scoreboard acknowledges it. The paired MAC addresses are
+stored in flash and survive power cycles. The remote's four score buttons use
+the same short (<0.5 s), medium (0.5-3 s), and long (>3 s) actions as the
+scoreboard; set-score actions retain their pickleball-mode behavior. The
+scoreboard displays `1111` across the four score digits while pairing is open.
+When it accepts a remote, it briefly displays `8888`, then restores the current
+scores. If pairing times out, the normal scores return. The display interface
+is BCD-based, so pairing feedback uses digits rather than spelling letters.
+
 ## Display Protocol (Per Digit)
 
 1. Keep D4 HIGH as idle.
@@ -95,7 +137,8 @@ OFF digit rule:
 3. Confirm shared ground between NodeMCU and display-driver hardware.
 4. Confirm 4028 decoder and display power rails are correct for your hardware design.
 5. Confirm the pin map above matches your physical wiring exactly.
-6. Keep the board disconnected from high-current loads while first flashing.
+6. Prepare two NodeMCU boards: one for the scoreboard and one for the remote.
+7. Keep the boards disconnected from high-current loads while first flashing.
 
 ### 2. Install USB Driver (Windows)
 
@@ -121,8 +164,10 @@ OFF digit rule:
 
 1. Open Arduino IDE.
 2. Open folder containing this project.
-3. Open PickleballScoreboard.ino.
-4. Verify tabs for src files are visible in IDE, or keep this structure intact on disk.
+3. Open `PickleballScoreboard.ino` for the scoreboard firmware.
+4. Keep the project folder structure intact so Arduino IDE can find the `src` files.
+5. The remote sketch is a separate file at `RemoteController/RemoteController.ino`;
+	open it separately when flashing the remote board.
 
 ### 5. Select Correct Arduino IDE Settings
 
@@ -140,34 +185,54 @@ OFF digit rule:
 1. Open src/Config.h.
 2. If A0 button is too sensitive or not detected, adjust ANALOG_BUTTON_PRESSED_THRESHOLD.
 3. If your board variant remaps D9 or D10, verify those definitions in your board package.
+4. For the remote, open `RemoteController/RemoteController.ino` and check the
+	battery divider ratio and empty/full voltage constants against your battery
+	and resistor values.
 
-### 7. Build and Flash
+### 7. Build and Flash Both Boards
 
-1. Click Verify first.
-2. Wait for compile success.
-3. Click Upload.
-4. If upload starts but fails to sync:
-5. Hold FLASH button on board.
-6. Tap RESET once while holding FLASH.
-7. Release FLASH when upload begins.
-8. Wait until Done uploading appears.
+#### Scoreboard NodeMCU
 
-### 8. First Boot Validation (Functional Test)
+1. Connect the scoreboard NodeMCU over USB and select its COM port.
+2. Open `PickleballScoreboard.ino` and select NodeMCU 1.0 (ESP-12E Module).
+3. Click Verify, then Upload.
+4. Wait until upload completes.
 
-1. Power cycle board once after flashing.
-2. Confirm startup display:
-3. score_A shows 00.
-4. score_B shows 00.
-5. set_score_A and set_score_B are blank/off.
-6. Press score A briefly (<0.5 s): score A increments by 1.
-7. Press score A for about 1.2 s then release: score A decrements by 1.
-8. Press score A for over 3 s: score A resets to 00 and D4 hold behavior occurs.
-9. Repeat same pattern for score B.
-10. In pickleball mode, press either set-score switch and confirm only one set-score display is active, starting with 2 on the pressed side.
-11. Power up while holding both set-score switches to enter universal mode, then repeat the same short, medium, and long press checks for set A and set B.
-12. Confirm value clamping:
-13. score fields do not exceed 99 and do not go below 0.
-14. set fields in universal mode do not exceed 10 and do not go below 0.
+#### Remote NodeMCU
+
+1. Disconnect the scoreboard board and connect the remote NodeMCU over USB.
+2. Select the remote board's COM port. Keep NodeMCU 1.0 (ESP-12E Module) selected.
+3. Open `RemoteController/RemoteController.ino` in Arduino IDE.
+4. Click Verify, then Upload; wait until upload completes.
+5. Reconnect each board to its normal power source. Both sketches run
+	independently after power-up.
+
+If either upload fails to sync, hold that board's FLASH button, tap RESET,
+then release FLASH when the upload begins.
+
+### 8. First Boot and Pairing Test
+
+1. Power up both boards and confirm the scoreboard starts with score A/B at 00
+	and both set-score displays blank.
+2. On the scoreboard, hold local score A and score B together for five seconds.
+	`1111` on the four score digits means the 60-second pairing window is open.
+3. While `1111` is displayed, hold the remote's D7 mode button for at least
+	five seconds. The remote repeats its pairing request while the button is held.
+4. Confirm the scoreboard briefly displays `8888`; this means it accepted the
+	remote. The saved scores then return to the display. If the window expires,
+	the display returns to the scores without pairing.
+5. Tap remote D1 and D2 to increment score A and B. Hold either for 0.5 to 3
+	seconds to decrement; hold for over 3 seconds to reset that score.
+6. Tap remote D7 briefly to switch between pickleball and universal mode. In
+	pickleball mode, test D5/D6 set-score sequence; in universal mode, verify
+	short, medium, and long set-score actions.
+7. Repeat the score and set-score tests using the scoreboard's original local
+	buttons; they remain active when a remote is paired.
+8. Power cycle both boards and test a remote button again to confirm pairing
+	persists across reboot.
+9. Confirm values stay in range: scores 0-99 and universal set scores 0-10.
+10. Check the remote's battery-status output at representative battery levels:
+	 steady HIGH at 90%+, slow blink at 80-89%, and fast blink below 80%.
 
 ### 9. If Set-B (A0) Button Does Not Work Reliably
 
@@ -178,11 +243,14 @@ OFF digit rule:
 
 ### 10. Recommended Production Bring-Up Steps
 
-1. Flash on bench power and USB only.
-2. Validate all four button actions.
+1. Flash each NodeMCU separately and validate the scoreboard and remote before
+	installing them in their enclosures.
+2. Validate all four local and remote button actions, mode switching, and pairing
+	feedback.
 3. Validate each decoder channel by changing each displayed digit.
-4. Run 20 to 30 random button interactions and verify no lockups.
-5. After validation, close enclosure and re-run quick test.
+4. Run 20 to 30 random local and remote button interactions and verify no lockups.
+5. Test the battery divider and D0 status output across the intended battery range.
+6. After validation, close both enclosures and re-run the pairing and quick tests.
 
 ## Troubleshooting
 
@@ -214,9 +282,9 @@ OFF digit rule:
 
 ## Quick Run Summary
 
-1. Connect board.
-2. Select NodeMCU 1.0 and COM port.
-3. Verify.
-4. Upload.
-5. Power cycle.
-6. Validate startup and button actions.
+1. Upload `PickleballScoreboard.ino` to the scoreboard NodeMCU.
+2. Upload `RemoteController/RemoteController.ino` to the remote NodeMCU.
+3. Power up both boards; open pairing with scoreboard score A+B, then hold
+	remote D7 for five seconds.
+4. Confirm `1111` while waiting and `8888` on successful pairing.
+5. Test local and remote buttons, mode toggle, and battery-status output.
