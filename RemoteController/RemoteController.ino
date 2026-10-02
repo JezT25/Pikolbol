@@ -83,7 +83,7 @@ void sendPacket(uint8_t kind, uint8_t button, PressType press, bool broadcast) {
   if (!espNowReady) {
     return;
   }
-  const RemotePacket packet = {
+  RemotePacket packet = {
     PACKET_MAGIC,
     PACKET_VERSION,
     kind,
@@ -91,7 +91,7 @@ void sendPacket(uint8_t kind, uint8_t button, PressType press, bool broadcast) {
     static_cast<uint8_t>(press)
   };
   const uint8_t* destination = broadcast ? BROADCAST_MAC : pairedScoreboardMac;
-  esp_now_send(destination, reinterpret_cast<const uint8_t*>(&packet), sizeof(packet));
+  esp_now_send(const_cast<uint8_t*>(destination), reinterpret_cast<uint8_t*>(&packet), sizeof(packet));
 }
 
 void sendCommand(uint8_t button, PressType press) {
@@ -197,7 +197,7 @@ void setup() {
   espNowReady = true;
   esp_now_set_self_role(ESP_NOW_ROLE_COMBO);
   esp_now_register_recv_cb(onDataReceived);
-  esp_now_add_peer(BROADCAST_MAC, ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
+  esp_now_add_peer(const_cast<uint8_t*>(BROADCAST_MAC), ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
   if (paired) {
     esp_now_add_peer(pairedScoreboardMac, ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
   }

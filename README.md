@@ -2,22 +2,14 @@
 
 Professional, modular Arduino firmware for a multiplexed 7-segment pickleball scoreboard.
 
-## Wiring Diagram
-
-Wiring image moved into docs assets for a cleaner root folder:
-
-![Pickleball scoreboard wiring](docs/wiring/scoreboard-wiring.jpg)
-
 ## Pin Map Used by Firmware
 
 - Data bus: D0, D1, D2, D3
-- 4028 decoder select bits: D5 (bit1/A), D6 (bit2/B), D7 (bit4/C)
+- 4028 decoder select bits: D8 (bit1/A), D9 (bit2/B), D10 (bit4/C)
 - Latch or trigger pin: D4
-- Switches: D8 score A, D9 score B, D10 set A, A1 set B
+- Switches: D5 score A, D6 score B, A0 set A, D7 set B
 
-Note: The provided spec lists D8 for both score A and set-score A. The firmware uses D10 for set-score A so each switch has a unique input. On ESP8266 NodeMCU boards, A1 is aliased to A0 in code because typical boards expose only A0.
-
-Note: A1/A0 is handled as analog input in code. If your resistor network is different, tune ANALOG_BUTTON_PRESSED_THRESHOLD in src/Config.h.
+Note: Set-A on A0 is read as an analog input. If your resistor network is different, tune ANALOG_BUTTON_PRESSED_THRESHOLD in src/Config.h.
 
 Digital switch wiring mode is configurable in src/Config.h:
 
@@ -107,11 +99,27 @@ When it accepts a remote, it briefly displays `8888`, then restores the current
 scores. If pairing times out, the normal scores return. The display interface
 is BCD-based, so pairing feedback uses digits rather than spelling letters.
 
+## Local Wi-Fi Controls
+
+The scoreboard also starts a WPA2-protected local access point while ESP-NOW
+remains active, so you can use the paired remote, a phone, or both. Connect a
+phone to `Pickleball Scoreboard ` followed by the
+last four characters of the scoreboard's Wi-Fi MAC address. The shared Wi-Fi
+password is `Scoreboard24`. Most phones open the control page automatically;
+otherwise browse to `http://192.168.4.1` while connected.
+
+The page mirrors the current score and provides touch controls for both scores,
+set scores, and mode switching. Tap a score button to increment, hold it for
+0.5 to 3 seconds to decrement, or hold it for over 3 seconds to reset. The set
+buttons follow the active scoreboard mode. Web and ESP-NOW inputs use the same
+score controller, and the access point uses Wi-Fi channel 1 to match the
+existing ESP-NOW peer configuration.
+
 ## Display Protocol (Per Digit)
 
 1. Keep D4 HIGH as idle.
 2. Set data bus D0-D3 with desired BCD value.
-3. Set decoder select bits on D5, D6, D7.
+3. Set decoder select bits on D8, D9, D10.
 4. Pull D4 LOW for 1 ms.
 5. Return D4 HIGH.
 
@@ -234,7 +242,7 @@ then release FLASH when the upload begins.
 10. Check the remote's battery-status output at representative battery levels:
 	 steady HIGH at 90%+, slow blink at 80-89%, and fast blink below 80%.
 
-### 9. If Set-B (A0) Button Does Not Work Reliably
+### 9. If Set-A (A0) Button Does Not Work Reliably
 
 1. Measure A0 voltage at rest and when pressed.
 2. Increase threshold if press value is above current threshold.
@@ -270,7 +278,7 @@ then release FLASH when the upload begins.
 ### Display flicker or wrong digit updates
 
 1. Recheck D0-D3 order.
-2. Recheck decoder bit wiring D5, D6, D7.
+2. Recheck decoder bit wiring D8, D9, D10.
 3. Recheck D4 latch line.
 4. Verify ground reference is common.
 

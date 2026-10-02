@@ -2,6 +2,7 @@
 
 #include "ButtonInput.h"
 #include "DisplayDriver.h"
+#include "LocalWebControl.h"
 #include "RemoteReceiver.h"
 #include "ScoreModel.h"
 
@@ -26,6 +27,7 @@ private:
   ButtonInput setScoreAButton_;
   ButtonInput setScoreBButton_;
   RemoteReceiver remote_;
+  LocalWebControl localWeb_;
 
   ScoreModel& model_;
   DisplayDriver& display_;

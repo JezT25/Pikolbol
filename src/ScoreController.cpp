@@ -13,12 +13,12 @@ ScoreController::ScoreController()
       cfg::DIGITAL_SWITCH_ACTIVE_LOW),
     setScoreAButton_(
       cfg::SET_SCORE_SWITCH_A_PIN,
-      false,
+      cfg::SET_SCORE_A_USE_ANALOG,
       cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
       cfg::DIGITAL_SWITCH_ACTIVE_LOW),
     setScoreBButton_(
       cfg::SET_SCORE_SWITCH_B_PIN,
-      cfg::SET_SCORE_B_USE_ANALOG,
+      false,
       cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
       cfg::DIGITAL_SWITCH_ACTIVE_LOW),
       model_(ScoreModel::instance()),
@@ -36,6 +36,7 @@ ScoreController& ScoreController::instance() {
 
 void ScoreController::begin() {
   display_.begin();
+  localWeb_.begin();
   remote_.begin();
 
   scoreAButton_.begin();
@@ -161,6 +162,13 @@ void ScoreController::handlePickleballSetScorePress(PressType press, bool initia
 }
 
 void ScoreController::update() {
+  localWeb_.update();
+
+  RemoteCommand webCommand;
+  while (localWeb_.poll(webCommand)) {
+    applyRemoteCommand(webCommand.button, webCommand.press);
+  }
+
   const bool bothScoreButtonsPressed = scoreAButton_.isPressed() && scoreBButton_.isPressed();
   if (bothScoreButtonsPressed) {
     suppressScoreButtons_ = true;
@@ -203,6 +211,10 @@ void ScoreController::update() {
     pairingFeedbackActive_ = false;
     refreshDisplay();
   }
+
+  localWeb_.setScoreState(
+      model_.scoreA(), model_.scoreB(), model_.setScoreA(), model_.setScoreB(),
+      mode_ == ScoreboardMode::Universal);
 }
 
 void ScoreController::applyRemoteCommand(uint8_t button, PressType press) {

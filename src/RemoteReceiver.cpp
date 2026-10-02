@@ -41,7 +41,7 @@ RemoteReceiver::RemoteReceiver()
 
 void RemoteReceiver::begin() {
   activeReceiver_ = this;
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);
   WiFi.disconnect();
   EEPROM.begin(16);
 
@@ -111,8 +111,8 @@ void RemoteReceiver::acceptPairingRequest(const uint8_t* senderMac) {
   esp_now_add_peer(pairedRemoteMac_, ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
   savePairedRemote();
 
-  const RemotePacket response = {PACKET_MAGIC, PACKET_VERSION, PACKET_PAIR_ACCEPTED, 0, 0};
-  esp_now_send(pairedRemoteMac_, reinterpret_cast<const uint8_t*>(&response), sizeof(response));
+  RemotePacket response = {PACKET_MAGIC, PACKET_VERSION, PACKET_PAIR_ACCEPTED, 0, 0};
+  esp_now_send(pairedRemoteMac_, reinterpret_cast<uint8_t*>(&response), sizeof(response));
 }
 
 bool RemoteReceiver::consumePairingComplete() {
