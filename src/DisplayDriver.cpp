@@ -1,10 +1,5 @@
 #include "DisplayDriver.h"
 
-DisplayDriver& DisplayDriver::instance() {
-  static DisplayDriver driver;
-  return driver;
-}
-
 void DisplayDriver::begin() {
   pinMode(cfg::DATA0_PIN, OUTPUT);
   pinMode(cfg::DATA1_PIN, OUTPUT);

@@ -1,100 +1,81 @@
 #include "ScoreModel.h"
 
-ScoreModel& ScoreModel::instance() {
-  static ScoreModel model;
-  return model;
+namespace {
+uint8_t index(Side side) {
+  return side == Side::A ? 0 : 1;
 }
 
-void ScoreModel::resetPowerOnState() {
-  scoreA_ = 0;
-  scoreB_ = 0;
-  setScoreA_ = cfg::DISPLAY_OFF_VALUE;
-  setScoreB_ = cfg::DISPLAY_OFF_VALUE;
-  pickleballSetScoreStarted_ = false;
-  pickleballSetScoreOnA_ = true;
-  pickleballSetScoreValue_ = 2;
+Side other(Side side) {
+  return side == Side::A ? Side::B : Side::A;
+}
 }
 
-uint8_t ScoreModel::scoreA() const { return scoreA_; }
-uint8_t ScoreModel::scoreB() const { return scoreB_; }
-uint8_t ScoreModel::setScoreA() const { return setScoreA_; }
-uint8_t ScoreModel::setScoreB() const { return setScoreB_; }
+void ScoreModel::reset() {
+  scores_[0] = 0;
+  scores_[1] = 0;
+  resetPickleballSetScore();
+}
 
-uint8_t ScoreModel::clampIncrement(uint8_t value, uint8_t maxVal) {
-  if (value >= maxVal) {
-    return maxVal;
+uint8_t ScoreModel::score(Side side) const { return scores_[index(side)]; }
+uint8_t ScoreModel::setScore(Side side) const { return setScores_[index(side)]; }
+
+void ScoreModel::incrementScore(Side side) {
+  uint8_t& value = scores_[index(side)];
+  if (value < cfg::SCORE_MAX) {
+    ++value;
   }
-  return value + 1;
 }
 
-uint8_t ScoreModel::clampDecrement(uint8_t value, uint8_t minVal) {
-  if (value <= minVal) {
-    return minVal;
+void ScoreModel::decrementScore(Side side) {
+  uint8_t& value = scores_[index(side)];
+  if (value > cfg::SCORE_MIN) {
+    --value;
   }
-  return value - 1;
 }
 
-void ScoreModel::incrementScoreA() { scoreA_ = clampIncrement(scoreA_, cfg::SCORE_MAX); }
-void ScoreModel::decrementScoreA() { scoreA_ = clampDecrement(scoreA_, cfg::SCORE_MIN); }
-void ScoreModel::resetScoreA() { scoreA_ = 0; }
+void ScoreModel::resetScore(Side side) { scores_[index(side)] = 0; }
 
-void ScoreModel::incrementScoreB() { scoreB_ = clampIncrement(scoreB_, cfg::SCORE_MAX); }
-void ScoreModel::decrementScoreB() { scoreB_ = clampDecrement(scoreB_, cfg::SCORE_MIN); }
-void ScoreModel::resetScoreB() { scoreB_ = 0; }
-
-void ScoreModel::incrementSetScoreA() {
-  if (setScoreA_ >= cfg::DISPLAY_OFF_VALUE) {
-    setScoreA_ = cfg::SET_SCORE_MIN;
-    return;
+// A blank set score becomes 0 on the first press in either direction.
+void ScoreModel::incrementSetScore(Side side) {
+  uint8_t& value = setScores_[index(side)];
+  if (value >= cfg::DISPLAY_OFF_VALUE) {
+    value = cfg::SET_SCORE_MIN;
+  } else if (value < cfg::SET_SCORE_MAX) {
+    ++value;
   }
-  setScoreA_ = clampIncrement(setScoreA_, cfg::SET_SCORE_MAX);
 }
 
-void ScoreModel::decrementSetScoreA() {
-  if (setScoreA_ >= cfg::DISPLAY_OFF_VALUE) {
-    setScoreA_ = cfg::SET_SCORE_MIN;
-    return;
+void ScoreModel::decrementSetScore(Side side) {
+  uint8_t& value = setScores_[index(side)];
+  if (value >= cfg::DISPLAY_OFF_VALUE) {
+    value = cfg::SET_SCORE_MIN;
+  } else if (value > cfg::SET_SCORE_MIN) {
+    --value;
   }
-  setScoreA_ = clampDecrement(setScoreA_, cfg::SET_SCORE_MIN);
 }
 
-void ScoreModel::resetSetScoreA() { setScoreA_ = cfg::SET_SCORE_MIN; }
+void ScoreModel::resetSetScore(Side side) { setScores_[index(side)] = cfg::SET_SCORE_MIN; }
 
-void ScoreModel::incrementSetScoreB() {
-  if (setScoreB_ >= cfg::DISPLAY_OFF_VALUE) {
-    setScoreB_ = cfg::SET_SCORE_MIN;
-    return;
-  }
-  setScoreB_ = clampIncrement(setScoreB_, cfg::SET_SCORE_MAX);
-}
-
-void ScoreModel::decrementSetScoreB() {
-  if (setScoreB_ >= cfg::DISPLAY_OFF_VALUE) {
-    setScoreB_ = cfg::SET_SCORE_MIN;
-    return;
-  }
-  setScoreB_ = clampDecrement(setScoreB_, cfg::SET_SCORE_MIN);
-}
-
-void ScoreModel::resetSetScoreB() { setScoreB_ = cfg::SET_SCORE_MIN; }
-
-void ScoreModel::advancePickleballSetScore(bool initialDisplayA) {
-  if (!pickleballSetScoreStarted_) {
-    pickleballSetScoreStarted_ = true;
-    pickleballSetScoreOnA_ = initialDisplayA;
-    pickleballSetScoreValue_ = 2;
-  } else if (pickleballSetScoreValue_ == 1) {
-    pickleballSetScoreValue_ = 2;
+void ScoreModel::advancePickleballSetScore(Side initialSide) {
+  if (!pickleballSetStarted_) {
+    pickleballSetStarted_ = true;
+    pickleballSetSide_ = initialSide;
+    pickleballSetValue_ = 2;
+  } else if (pickleballSetValue_ == 1) {
+    pickleballSetValue_ = 2;
   } else {
-    pickleballSetScoreOnA_ = !pickleballSetScoreOnA_;
-    pickleballSetScoreValue_ = 1;
+    pickleballSetSide_ = other(pickleballSetSide_);
+    pickleballSetValue_ = 1;
   }
 
-  if (pickleballSetScoreOnA_) {
-    setScoreA_ = pickleballSetScoreValue_;
-    setScoreB_ = cfg::DISPLAY_OFF_VALUE;
-  } else {
-    setScoreA_ = cfg::DISPLAY_OFF_VALUE;
-    setScoreB_ = pickleballSetScoreValue_;
-  }
+  setScores_[index(pickleballSetSide_)] = pickleballSetValue_;
+  setScores_[index(other(pickleballSetSide_))] = cfg::DISPLAY_OFF_VALUE;
+}
+
+void ScoreModel::resetPickleballSetScore() {
+  setScores_[0] = cfg::DISPLAY_OFF_VALUE;
+  setScores_[1] = cfg::DISPLAY_OFF_VALUE;
+  pickleballSetStarted_ = false;
+  pickleballSetSide_ = Side::A;
+  pickleballSetValue_ = 2;
 }

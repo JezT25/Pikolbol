@@ -9,7 +9,10 @@ ButtonInput::ButtonInput(uint8_t pin, bool analogMode, bool useInternalPullup, b
       stablePressed_(false),
       longPressFired_(false),
       lastDebounceAtMs_(0),
-      pressedAtMs_(0) {}
+      pressedAtMs_(0),
+      analogPressed_(false),
+      analogSampled_(false),
+      lastAnalogReadAtMs_(0) {}
 
 void ButtonInput::begin() {
   if (!analogMode_) {
@@ -22,7 +25,15 @@ void ButtonInput::begin() {
 
 bool ButtonInput::readPressedRaw() const {
   if (analogMode_) {
-    return analogRead(pin_) <= cfg::ANALOG_BUTTON_PRESSED_THRESHOLD;
+    // analogRead() briefly shuts down the ESP8266 radio, so reading it on every
+    // loop pass starves Wi-Fi/ESP-NOW reception. Sample at a limited rate.
+    const unsigned long now = millis();
+    if (!analogSampled_ || (now - lastAnalogReadAtMs_) >= cfg::ANALOG_SAMPLE_INTERVAL_MS) {
+      analogPressed_ = analogRead(pin_) <= cfg::ANALOG_BUTTON_PRESSED_THRESHOLD;
+      lastAnalogReadAtMs_ = now;
+      analogSampled_ = true;
+    }
+    return analogPressed_;
   }
   const int rawLevel = digitalRead(pin_);
   return activeLow_ ? (rawLevel == LOW) : (rawLevel == HIGH);

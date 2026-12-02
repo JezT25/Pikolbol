@@ -3,46 +3,43 @@
 #include <Arduino.h>
 #include "Config.h"
 
+enum class Side : uint8_t {
+  A,
+  B
+};
+
+struct ScoreSnapshot {
+  uint8_t scoreA;
+  uint8_t scoreB;
+  uint8_t setScoreA;
+  uint8_t setScoreB;
+  bool universalMode;
+};
+
 class ScoreModel {
 public:
-  static ScoreModel& instance();
+  void reset();
 
-  void resetPowerOnState();
+  uint8_t score(Side side) const;
+  uint8_t setScore(Side side) const;
 
-  uint8_t scoreA() const;
-  uint8_t scoreB() const;
-  uint8_t setScoreA() const;
-  uint8_t setScoreB() const;
+  void incrementScore(Side side);
+  void decrementScore(Side side);
+  void resetScore(Side side);
 
-  void incrementScoreA();
-  void decrementScoreA();
-  void resetScoreA();
+  // Universal mode set scores: 0 to SET_SCORE_MAX, where DISPLAY_OFF_VALUE is blank.
+  void incrementSetScore(Side side);
+  void decrementSetScore(Side side);
+  void resetSetScore(Side side);
 
-  void incrementScoreB();
-  void decrementScoreB();
-  void resetScoreB();
-
-  void incrementSetScoreA();
-  void decrementSetScoreA();
-  void resetSetScoreA();
-
-  void incrementSetScoreB();
-  void decrementSetScoreB();
-  void resetSetScoreB();
-
-  void advancePickleballSetScore(bool initialDisplayA);
+  // Pickleball mode set display: cycles 2, 1, then the same on the other side.
+  void advancePickleballSetScore(Side initialSide);
+  void resetPickleballSetScore();
 
 private:
-  ScoreModel() = default;
-
-  uint8_t scoreA_ = 0;
-  uint8_t scoreB_ = 0;
-  uint8_t setScoreA_ = cfg::DISPLAY_OFF_VALUE;
-  uint8_t setScoreB_ = cfg::DISPLAY_OFF_VALUE;
-  bool pickleballSetScoreStarted_ = false;
-  bool pickleballSetScoreOnA_ = true;
-  uint8_t pickleballSetScoreValue_ = 2;
-
-  uint8_t clampIncrement(uint8_t value, uint8_t maxVal);
-  uint8_t clampDecrement(uint8_t value, uint8_t minVal);
+  uint8_t scores_[2] = {0, 0};
+  uint8_t setScores_[2] = {cfg::DISPLAY_OFF_VALUE, cfg::DISPLAY_OFF_VALUE};
+  bool pickleballSetStarted_ = false;
+  Side pickleballSetSide_ = Side::A;
+  uint8_t pickleballSetValue_ = 2;
 };

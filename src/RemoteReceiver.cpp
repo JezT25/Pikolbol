@@ -1,118 +1,74 @@
 #include "RemoteReceiver.h"
 
 #include <EEPROM.h>
-#include <ESP8266WiFi.h>
 #include <espnow.h>
 #include <cstring>
+#include "Config.h"
 
+// EEPROM layout and packet format must match RemoteController (see Protocol.h there).
 namespace {
-constexpr uint16_t PACKET_MAGIC = 0x5042;
-constexpr uint8_t PACKET_VERSION = 1;
-constexpr uint8_t PACKET_COMMAND = 1;
-constexpr uint8_t PACKET_PAIR_REQUEST = 2;
-constexpr uint8_t PACKET_PAIR_ACCEPTED = 3;
-constexpr uint8_t EEPROM_PAIR_MAGIC = 0xB7;
+constexpr uint8_t EEPROM_SIZE = 16;
+constexpr uint8_t EEPROM_PAIR_MAGIC = 0xB8;
 constexpr uint8_t EEPROM_PAIR_MAGIC_OFFSET = 0;
-constexpr uint8_t EEPROM_PAIR_MAC_OFFSET = 1;
+constexpr uint8_t EEPROM_PAIR_ID_OFFSET = 1;
 constexpr uint32_t PAIR_GESTURE_MS = 5000;
 constexpr uint32_t PAIR_WINDOW_MS = 60000;
+// A resend of the same command arrives within this time and must not count twice.
+constexpr uint32_t DUPLICATE_WINDOW_MS = 1000;
 
-struct __attribute__((packed)) RemotePacket {
-  uint16_t magic;
-  uint8_t version;
-  uint8_t kind;
-  uint8_t button;
-  uint8_t press;
-};
+uint8_t BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
+uint32_t randomId() {
+  uint32_t id;
+  do {
+    id = os_random();
+  } while (id == 0);
+  return id;
+}
 }
 
 RemoteReceiver* RemoteReceiver::activeReceiver_ = nullptr;
 
-RemoteReceiver::RemoteReceiver()
-    : queueHead_(0),
-      queueTail_(0),
-      pairedRemoteMac_{0},
-      hasPairedRemote_(false),
-      pairingJustCompleted_(false),
-      pairingGestureOpened_(false),
-      pairingGestureStartedAtMs_(0),
-      pairingWindowUntilMs_(0) {}
-
 void RemoteReceiver::begin() {
   activeReceiver_ = this;
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.disconnect();
-  EEPROM.begin(16);
-
-  const bool hasSavedRemote = EEPROM.read(EEPROM_PAIR_MAGIC_OFFSET) == EEPROM_PAIR_MAGIC;
-  if (hasSavedRemote) {
-    for (uint8_t i = 0; i < sizeof(pairedRemoteMac_); ++i) {
-      pairedRemoteMac_[i] = EEPROM.read(EEPROM_PAIR_MAC_OFFSET + i);
-    }
-    hasPairedRemote_ = true;
-  }
+  EEPROM.begin(EEPROM_SIZE);
+  loadPairing();
 
   if (esp_now_init() != 0) {
     return;
   }
-
   esp_now_set_self_role(ESP_NOW_ROLE_COMBO);
-  if (hasPairedRemote_) {
-    esp_now_add_peer(pairedRemoteMac_, ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
-  }
+  esp_now_add_peer(BROADCAST_MAC, ESP_NOW_ROLE_COMBO, cfg::RADIO_CHANNEL, nullptr, 0);
   esp_now_register_recv_cb(RemoteReceiver::handleDataReceived);
 }
 
-void RemoteReceiver::handleDataReceived(uint8_t* senderMac, uint8_t* data, uint8_t length) {
-  if (activeReceiver_ == nullptr || length > sizeof(activeReceiver_->queue_[0].data)) {
+// Runs in the Wi-Fi task: only queue the packet; it is processed in update().
+void RemoteReceiver::handleDataReceived(uint8_t*, uint8_t* data, uint8_t length) {
+  if (activeReceiver_ == nullptr || length != sizeof(protocol::Packet)) {
     return;
   }
 
-  const uint8_t nextHead = (activeReceiver_->queueHead_ + 1) % QUEUE_CAPACITY;
-  if (nextHead == activeReceiver_->queueTail_) {
-    return;
+  protocol::Packet packet;
+  memcpy(&packet, data, sizeof(packet));
+  activeReceiver_->packets_.push(packet);
+}
+
+void RemoteReceiver::update(bool pairingGestureHeld) {
+  const uint32_t now = millis();
+  updatePairingWindow(pairingGestureHeld, now);
+
+  protocol::Packet packet;
+  while (packets_.pop(packet)) {
+    handlePacket(packet, now);
   }
-
-  PendingPacket& packet = activeReceiver_->queue_[activeReceiver_->queueHead_];
-  memcpy(packet.senderMac, senderMac, sizeof(packet.senderMac));
-  memcpy(packet.data, data, length);
-  packet.length = length;
-  activeReceiver_->queueHead_ = nextHead;
 }
 
-bool RemoteReceiver::popPacket(PendingPacket& packet) {
-  if (queueTail_ == queueHead_) {
-    return false;
-  }
-
-  packet = queue_[queueTail_];
-  queueTail_ = (queueTail_ + 1) % QUEUE_CAPACITY;
-  return true;
+bool RemoteReceiver::poll(ControlCommand& command) {
+  return commands_.pop(command);
 }
 
-bool RemoteReceiver::senderIsPaired(const uint8_t* senderMac) const {
-  return hasPairedRemote_ && memcmp(senderMac, pairedRemoteMac_, sizeof(pairedRemoteMac_)) == 0;
-}
-
-void RemoteReceiver::savePairedRemote() {
-  EEPROM.write(EEPROM_PAIR_MAGIC_OFFSET, EEPROM_PAIR_MAGIC);
-  for (uint8_t i = 0; i < sizeof(pairedRemoteMac_); ++i) {
-    EEPROM.write(EEPROM_PAIR_MAC_OFFSET + i, pairedRemoteMac_[i]);
-  }
-  EEPROM.commit();
-}
-
-void RemoteReceiver::acceptPairingRequest(const uint8_t* senderMac) {
-  memcpy(pairedRemoteMac_, senderMac, sizeof(pairedRemoteMac_));
-  hasPairedRemote_ = true;
-  pairingJustCompleted_ = true;
-  pairingWindowUntilMs_ = 0;
-  esp_now_add_peer(pairedRemoteMac_, ESP_NOW_ROLE_COMBO, 1, nullptr, 0);
-  savePairedRemote();
-
-  RemotePacket response = {PACKET_MAGIC, PACKET_VERSION, PACKET_PAIR_ACCEPTED, 0, 0};
-  esp_now_send(pairedRemoteMac_, reinterpret_cast<uint8_t*>(&response), sizeof(response));
+bool RemoteReceiver::isPairingWindowOpen() const {
+  return pairingWindowOpen_;
 }
 
 bool RemoteReceiver::consumePairingComplete() {
@@ -121,59 +77,101 @@ bool RemoteReceiver::consumePairingComplete() {
   return completed;
 }
 
-bool RemoteReceiver::isPairingWindowOpen() const {
-  return pairingWindowUntilMs_ != 0;
+void RemoteReceiver::updatePairingWindow(bool gestureHeld, uint32_t now) {
+  if (!gestureHeld) {
+    gestureActive_ = false;
+    gestureHandled_ = false;
+  } else if (!gestureActive_) {
+    gestureActive_ = true;
+    gestureStartedAtMs_ = now;
+  } else if (!gestureHandled_ && now - gestureStartedAtMs_ >= PAIR_GESTURE_MS) {
+    gestureHandled_ = true;
+    pairingWindowOpen_ = true;
+    pairingWindowEndsAtMs_ = now + PAIR_WINDOW_MS;
+  }
+
+  if (pairingWindowOpen_ && static_cast<int32_t>(now - pairingWindowEndsAtMs_) >= 0) {
+    pairingWindowOpen_ = false;
+  }
 }
 
-bool RemoteReceiver::poll(bool pairingGestureHeld, RemoteCommand& command) {
-  const uint32_t now = millis();
-  if (pairingGestureHeld) {
-    if (!pairingGestureOpened_ && pairingGestureStartedAtMs_ == 0) {
-      pairingGestureStartedAtMs_ = now;
-    }
-    if (!pairingGestureOpened_ && now - pairingGestureStartedAtMs_ >= PAIR_GESTURE_MS) {
-      pairingWindowUntilMs_ = now + PAIR_WINDOW_MS;
-      pairingGestureOpened_ = true;
-    }
-  } else {
-    pairingGestureStartedAtMs_ = 0;
-    pairingGestureOpened_ = false;
+void RemoteReceiver::handlePacket(const protocol::Packet& packet, uint32_t now) {
+  if (packet.magic != protocol::MAGIC || packet.version != protocol::VERSION) {
+    return;
   }
 
-  if (pairingWindowUntilMs_ != 0 && static_cast<int32_t>(now - pairingWindowUntilMs_) >= 0) {
-    pairingWindowUntilMs_ = 0;
+  if (packet.kind == protocol::KIND_PAIR_REQUEST) {
+    handlePairRequest(packet);
+  } else if (packet.kind == protocol::KIND_COMMAND) {
+    handleCommand(packet, now);
+  }
+}
+
+void RemoteReceiver::handlePairRequest(const protocol::Packet& packet) {
+  // The same nonce means the remote did not get our reply; answer again even
+  // though the window has closed.
+  const bool repeatedRequest = pairId_ != 0 && packet.nonce == lastPairNonce_;
+  if (!repeatedRequest) {
+    if (!pairingWindowOpen_) {
+      return;
+    }
+    pairId_ = randomId();
+    lastPairNonce_ = packet.nonce;
+    savePairing();
+    pairingJustCompleted_ = true;
+    pairingWindowOpen_ = false;
   }
 
-  PendingPacket pending;
-  while (popPacket(pending)) {
-    if (pending.length != sizeof(RemotePacket)) {
-      continue;
-    }
+  protocol::Packet reply = protocol::makePacket(protocol::KIND_PAIR_ACCEPTED);
+  reply.pairId = pairId_;
+  reply.nonce = packet.nonce;
+  broadcast(reply);
+}
 
-    RemotePacket packet;
-    memcpy(&packet, pending.data, sizeof(packet));
-    if (packet.magic != PACKET_MAGIC || packet.version != PACKET_VERSION) {
-      continue;
-    }
-
-    if (packet.kind == PACKET_PAIR_REQUEST && pairingWindowUntilMs_ != 0) {
-      acceptPairingRequest(pending.senderMac);
-      continue;
-    }
-
-    if (packet.kind != PACKET_COMMAND || !senderIsPaired(pending.senderMac) || packet.button > 4) {
-      continue;
-    }
-
-    if (packet.press < static_cast<uint8_t>(PressType::Short) ||
-        packet.press > static_cast<uint8_t>(PressType::Long)) {
-      continue;
-    }
-
-    command.button = packet.button;
-    command.press = static_cast<PressType>(packet.press);
-    return true;
+void RemoteReceiver::handleCommand(const protocol::Packet& packet, uint32_t now) {
+  const bool validPress = packet.press >= static_cast<uint8_t>(PressType::Short) &&
+                          packet.press <= static_cast<uint8_t>(PressType::Long);
+  if (pairId_ == 0 || packet.pairId != pairId_ ||
+      packet.button >= CONTROL_BUTTON_COUNT || !validPress) {
+    return;
   }
 
-  return false;
+  // Always acknowledge, so the remote stops resending even when we ignore a duplicate.
+  protocol::Packet ack = protocol::makePacket(protocol::KIND_COMMAND_ACK);
+  ack.pairId = pairId_;
+  ack.sequence = packet.sequence;
+  broadcast(ack);
+
+  const bool duplicate = hasLastSequence_ && packet.sequence == lastSequence_ &&
+                         now - lastSequenceAtMs_ < DUPLICATE_WINDOW_MS;
+  hasLastSequence_ = true;
+  lastSequence_ = packet.sequence;
+  lastSequenceAtMs_ = now;
+  if (!duplicate) {
+    commands_.push({static_cast<ControlButton>(packet.button), static_cast<PressType>(packet.press)});
+  }
+}
+
+void RemoteReceiver::broadcast(const protocol::Packet& packet) {
+  esp_now_send(BROADCAST_MAC, const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&packet)),
+               sizeof(packet));
+}
+
+void RemoteReceiver::loadPairing() {
+  if (EEPROM.read(EEPROM_PAIR_MAGIC_OFFSET) != EEPROM_PAIR_MAGIC) {
+    return;
+  }
+  uint32_t id = 0;
+  for (uint8_t i = 0; i < sizeof(id); ++i) {
+    id |= static_cast<uint32_t>(EEPROM.read(EEPROM_PAIR_ID_OFFSET + i)) << (8 * i);
+  }
+  pairId_ = id;
+}
+
+void RemoteReceiver::savePairing() {
+  EEPROM.write(EEPROM_PAIR_MAGIC_OFFSET, EEPROM_PAIR_MAGIC);
+  for (uint8_t i = 0; i < sizeof(pairId_); ++i) {
+    EEPROM.write(EEPROM_PAIR_ID_OFFSET + i, (pairId_ >> (8 * i)) & 0xFF);
+  }
+  EEPROM.commit();
 }

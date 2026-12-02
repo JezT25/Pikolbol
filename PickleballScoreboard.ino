@@ -1,11 +1,11 @@
-#include "src/ScoreboardApp.h"
+#include "src/ScoreController.h"
 
-ScoreboardApp& app = ScoreboardApp::instance();
+ScoreController controller;
 
 void setup() {
-  app.begin();
+  controller.begin();
 }
 
 void loop() {
-  app.update();
+  controller.update();
 }

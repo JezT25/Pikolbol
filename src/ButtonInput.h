@@ -2,13 +2,7 @@
 
 #include <Arduino.h>
 #include "Config.h"
-
-enum class PressType : uint8_t {
-  None,
-  Short,
-  Medium,
-  Long
-};
+#include "Controls.h"
 
 class ButtonInput {
 public:
@@ -36,4 +30,7 @@ private:
   bool longPressFired_;
   unsigned long lastDebounceAtMs_;
   unsigned long pressedAtMs_;
+  mutable bool analogPressed_;
+  mutable bool analogSampled_;
+  mutable unsigned long lastAnalogReadAtMs_;
 };

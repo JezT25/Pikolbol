@@ -20,13 +20,28 @@ Digital switch wiring mode is configurable in src/Config.h:
 
 ## Project Architecture
 
+Scoreboard firmware (`PickleballScoreboard.ino` plus `src/`):
+
 - PickleballScoreboard.ino: Arduino entrypoint (setup, loop)
-- src/Config.h: pin mapping, timing constants, decoder map, limits
+- src/Config.h: pin mapping, timing constants, decoder map, limits, radio channel
+- src/Controls.h: shared press types and button numbering used by every input source
+- src/ScoreController.*: turns local, remote and web presses into score changes and updates the display
+- src/ScoreModel.*: scoreboard state and bounded updates
 - src/DisplayDriver.*: data bus and latch protocol implementation
 - src/ButtonInput.*: debounced input with short or medium or long press classification
-- src/ScoreModel.*: scoreboard state and bounded updates
-- src/ScoreController.*: input-to-action orchestration
-- src/ScoreboardApp.*: top-level singleton
+- src/AccessPoint.*: Wi-Fi access point setup shared by the web page and ESP-NOW
+- src/LocalWebControl.*, src/WebPage.h: captive-portal web controller and its page
+- src/RemoteReceiver.*, src/RemoteProtocol.h: ESP-NOW receiver, pairing and the packet format
+- src/RingQueue.h: small queue used to hand commands from callbacks to the main loop
+
+Remote firmware (`RemoteController/`, a separate sketch):
+
+- RemoteController.ino: setup, loop and pairing hold logic
+- Config.h: pins, timings and battery thresholds
+- Protocol.h: ESP-NOW packet format (must match the scoreboard's `src/RemoteProtocol.h`)
+- Buttons.*: debouncing and press classification
+- Radio.*: ESP-NOW, saved pairing and radio power saving
+- Battery.*: battery voltage monitor and status LED
 
 ## Functional Behavior
 
@@ -51,6 +66,7 @@ Digital switch wiring mode is configurable in src/Config.h:
 - Pickleball set-score behavior:
 - The first set-score press displays 2 on the pressed side and blanks the other side
 - Later set-score presses advance the active display through the alternating sequence 1, 2, then the opposite side 1, 2
+- Holding either set-score switch for 3 seconds or longer clears both set displays for the next game
 - Universal set-score behavior:
 - Set-score switches use the same short, medium, and long press behavior as score switches
 - Value bounds:
@@ -74,24 +90,40 @@ are:
 - A0: battery voltage sense
 
 Wire each button between its pin and GND. Measure the battery through an
-external voltage divider; the default firmware assumes a 2:1 divider and a
-single-cell Li-ion battery range of 3.3 V (0%) to 4.2 V (100%). Never connect
-a battery directly to A0. For the default 2:1 ratio, use equal-value divider
-resistors: battery positive to the upper resistor, the midpoint to A0, and the
+external voltage divider; the default firmware assumes the measured divider
+ratio of about 1.77 (4.2 V at the battery reads about 2.36 V at A0) for a
+single-cell Li-ion battery. Never connect
+a battery directly to A0. Wire the divider with battery positive to the upper
+resistor network, the midpoint to A0, and the
 lower resistor to GND. Connect NodeMCU and battery grounds together. Confirm
 that the divider output stays below the A0 maximum for your specific board.
-Adjust `BATTERY_DIVIDER_RATIO`,
-`BATTERY_EMPTY_VOLTS`, and `BATTERY_FULL_VOLTS` in the remote sketch to match
-the battery and divider. The D0 output is HIGH continuously at 90% or above,
-blinks slowly from 80% through 89%, and blinks quickly below 80%. For a status
+Adjust `BATTERY_DIVIDER_RATIO`, `BATTERY_STEADY_MIN_VOLTS`, and
+`BATTERY_SLOW_MIN_VOLTS` in `RemoteController/Config.h` to match the battery and divider.
+The D0 output is HIGH continuously at 3.6 V or above, blinks slowly from 3.3 V
+up to 3.6 V, and blinks quickly below 3.3 V. The reading is smoothed and uses
+`BATTERY_HYSTERESIS_VOLTS` so the LED does not flip modes at a threshold. For a
+status
 LED, wire D0 through a current-limiting resistor to the LED and then GND; D0 is
 a logic output, not a power supply for a buzzer or other load.
+
+To save battery, the remote switches its radio off after 3 seconds without
+button activity (`RADIO_IDLE_TIMEOUT_MS`) and switches it back on at the next
+button press. The press that wakes the radio is still sent, but it may reach
+the scoreboard a fraction of a second late. Further savings (deep sleep) would
+need a button wired to RST, which this wiring does not have.
 
 To pair, hold the scoreboard's local score-A and score-B buttons together for
 five seconds to open a 60-second pairing window. During that window, hold the
 remote's mode button for at least five seconds. The remote repeats the pairing
-request until the scoreboard acknowledges it. The paired MAC addresses are
-stored in flash and survive power cycles. The remote's four score buttons use
+request until the scoreboard answers. The scoreboard replies with a random
+pairing ID that both sides store in flash, so the pairing survives power cycles.
+Every later packet carries that ID, so a remote only controls the scoreboard it
+paired with, and the remote only accepts a pairing reply to its own request.
+Each remote command is acknowledged by the scoreboard and resent for up to
+about 0.6 seconds until it is, so a dropped packet does not lose a score press.
+After updating from older firmware, pair the remote again.
+
+The remote's four score buttons use
 the same short (<0.5 s), medium (0.5-3 s), and long (>3 s) actions as the
 scoreboard; set-score actions retain their pickleball-mode behavior. The
 scoreboard displays `1111` across the four score digits while pairing is open.
@@ -110,10 +142,12 @@ otherwise browse to `http://192.168.4.1` while connected.
 
 The page mirrors the current score and provides touch controls for both scores,
 set scores, and mode switching. Tap a score button to increment, hold it for
-0.5 to 3 seconds to decrement, or hold it for over 3 seconds to reset. The set
+0.5 to 3 seconds to decrement, or hold it for over 3 seconds to reset. In
+pickleball mode, each set-score press advances the set display, and
+holding either set button for over 3 seconds clears it for the next game. The set
 buttons follow the active scoreboard mode. Web and ESP-NOW inputs use the same
-score controller, and the access point uses Wi-Fi channel 1 to match the
-existing ESP-NOW peer configuration.
+score controller, and the access point uses Wi-Fi channel 1 (`cfg::RADIO_CHANNEL`)
+so it matches the ESP-NOW radio channel.
 
 ## Display Protocol (Per Digit)
 
@@ -194,7 +228,7 @@ OFF digit rule:
 2. If A0 button is too sensitive or not detected, adjust ANALOG_BUTTON_PRESSED_THRESHOLD.
 3. If your board variant remaps D9 or D10, verify those definitions in your board package.
 4. For the remote, open `RemoteController/RemoteController.ino` and check the
-	battery divider ratio and empty/full voltage constants against your battery
+	battery divider ratio and voltage threshold constants in `Config.h` against your battery
 	and resistor values.
 
 ### 7. Build and Flash Both Boards
@@ -238,9 +272,11 @@ then release FLASH when the upload begins.
 	buttons; they remain active when a remote is paired.
 8. Power cycle both boards and test a remote button again to confirm pairing
 	persists across reboot.
+	Also wait over 3 seconds without touching the remote (its radio sleeps), then
+	press a button to confirm the wake-up press still reaches the scoreboard.
 9. Confirm values stay in range: scores 0-99 and universal set scores 0-10.
 10. Check the remote's battery-status output at representative battery levels:
-	 steady HIGH at 90%+, slow blink at 80-89%, and fast blink below 80%.
+	 steady HIGH at 3.6 V+, slow blink from 3.3 V to 3.6 V, and fast blink below 3.3 V.
 
 ### 9. If Set-A (A0) Button Does Not Work Reliably
 

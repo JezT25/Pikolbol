@@ -41,6 +41,10 @@ constexpr bool SET_SCORE_A_USE_ANALOG = true;
 
 // A0 is analog-only on typical NodeMCU boards; treat low ADC values as pressed.
 constexpr int ANALOG_BUTTON_PRESSED_THRESHOLD = 200;
+constexpr unsigned long ANALOG_SAMPLE_INTERVAL_MS = 10;
+
+// ESP-NOW and the scoreboard's access point must share this radio channel.
+constexpr uint8_t RADIO_CHANNEL = 1;
 
 // Shared input handling timings
 constexpr unsigned long DEBOUNCE_MS = 30;

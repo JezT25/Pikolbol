@@ -1,200 +1,103 @@
 #include "ScoreController.h"
 
-ScoreController::ScoreController()
-  : scoreAButton_(
-      cfg::SCORE_SWITCH_A_PIN,
-      false,
-      cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
-      cfg::DIGITAL_SWITCH_ACTIVE_LOW),
-    scoreBButton_(
-      cfg::SCORE_SWITCH_B_PIN,
-      false,
-      cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
-      cfg::DIGITAL_SWITCH_ACTIVE_LOW),
-    setScoreAButton_(
-      cfg::SET_SCORE_SWITCH_A_PIN,
-      cfg::SET_SCORE_A_USE_ANALOG,
-      cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
-      cfg::DIGITAL_SWITCH_ACTIVE_LOW),
-    setScoreBButton_(
-      cfg::SET_SCORE_SWITCH_B_PIN,
-      false,
-      cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP,
-      cfg::DIGITAL_SWITCH_ACTIVE_LOW),
-      model_(ScoreModel::instance()),
-      display_(DisplayDriver::instance()),
-      mode_(ScoreboardMode::Pickleball),
-      suppressScoreButtons_(false),
-      pairingModeDisplayed_(false),
-      pairingFeedbackActive_(false),
-      pairingFeedbackUntilMs_(0) {}
+#include "AccessPoint.h"
 
-ScoreController& ScoreController::instance() {
-  static ScoreController controller;
-  return controller;
+namespace {
+constexpr uint32_t PAIRING_FEEDBACK_MS = 1500;
+
+ButtonInput makeButton(uint8_t pin, bool analog = false) {
+  return ButtonInput(
+      pin, analog, cfg::DIGITAL_SWITCH_USE_INTERNAL_PULLUP, cfg::DIGITAL_SWITCH_ACTIVE_LOW);
+}
+
+Side sideOf(ControlButton button) {
+  return (button == ControlButton::ScoreA || button == ControlButton::SetScoreA) ? Side::A : Side::B;
+}
+}
+
+ScoreController::ScoreController()
+    : buttons_{
+          makeButton(cfg::SCORE_SWITCH_A_PIN),
+          makeButton(cfg::SCORE_SWITCH_B_PIN),
+          makeButton(cfg::SET_SCORE_SWITCH_A_PIN, cfg::SET_SCORE_A_USE_ANALOG),
+          makeButton(cfg::SET_SCORE_SWITCH_B_PIN)} {}
+
+ButtonInput& ScoreController::button(ControlButton id) {
+  return buttons_[static_cast<uint8_t>(id)];
 }
 
 void ScoreController::begin() {
   display_.begin();
-  localWeb_.begin();
+  access_point::begin();
+  web_.begin();
   remote_.begin();
 
-  scoreAButton_.begin();
-  scoreBButton_.begin();
-  setScoreAButton_.begin();
-  setScoreBButton_.begin();
-
-  mode_ = (setScoreAButton_.isPressed() && setScoreBButton_.isPressed())
-      ? ScoreboardMode::Universal
-      : ScoreboardMode::Pickleball;
-
-  model_.resetPowerOnState();
-  refreshDisplay();
-}
-
-void ScoreController::refreshDisplay() {
-  if (pairingFeedbackActive_) {
-    display_.showPairingComplete();
-    return;
-  }
-  if (remote_.isPairingWindowOpen()) {
-    display_.showPairingMode();
-    return;
-  }
-  display_.drawAll(model_.scoreA(), model_.scoreB(), model_.setScoreA(), model_.setScoreB());
-}
-
-void ScoreController::applyPostDisplayHold(PressType press, const ButtonInput& sourceButton) {
-  if (press == PressType::Short) {
-    display_.holdShortPress();
-  } else if (press == PressType::Medium) {
-    display_.holdMediumPress();
-  } else if (press == PressType::Long) {
-    display_.holdUntilReleased(sourceButton.pin(), sourceButton.isAnalogMode());
-  }
-}
-
-void ScoreController::handleScoreAPress(PressType press, bool remote) {
-  if (press == PressType::Short) {
-    model_.incrementScoreA();
-  } else if (press == PressType::Medium) {
-    model_.decrementScoreA();
-  } else if (press == PressType::Long) {
-    model_.resetScoreA();
-  } else {
-    return;
+  for (ButtonInput& input : buttons_) {
+    input.begin();
   }
 
-  refreshDisplay();
-  if (!remote) {
-    applyPostDisplayHold(press, scoreAButton_);
-  }
-}
+  // Holding both set-score switches at power-up selects universal mode.
+  mode_ = (button(ControlButton::SetScoreA).isPressed() && button(ControlButton::SetScoreB).isPressed())
+      ? Mode::Universal
+      : Mode::Pickleball;
 
-void ScoreController::handleScoreBPress(PressType press, bool remote) {
-  if (press == PressType::Short) {
-    model_.incrementScoreB();
-  } else if (press == PressType::Medium) {
-    model_.decrementScoreB();
-  } else if (press == PressType::Long) {
-    model_.resetScoreB();
-  } else {
-    return;
-  }
-
-  refreshDisplay();
-  if (!remote) {
-    applyPostDisplayHold(press, scoreBButton_);
-  }
-}
-
-void ScoreController::handleSetScoreAPress(PressType press, bool remote) {
-  if (mode_ == ScoreboardMode::Pickleball) {
-    handlePickleballSetScorePress(press, true);
-    return;
-  }
-
-  if (press == PressType::Short) {
-    model_.incrementSetScoreA();
-  } else if (press == PressType::Medium) {
-    model_.decrementSetScoreA();
-  } else if (press == PressType::Long) {
-    model_.resetSetScoreA();
-  } else {
-    return;
-  }
-
-  refreshDisplay();
-  if (!remote) {
-    applyPostDisplayHold(press, setScoreAButton_);
-  }
-}
-
-void ScoreController::handleSetScoreBPress(PressType press, bool remote) {
-  if (mode_ == ScoreboardMode::Pickleball) {
-    handlePickleballSetScorePress(press, false);
-    return;
-  }
-
-  if (press == PressType::Short) {
-    model_.incrementSetScoreB();
-  } else if (press == PressType::Medium) {
-    model_.decrementSetScoreB();
-  } else if (press == PressType::Long) {
-    model_.resetSetScoreB();
-  } else {
-    return;
-  }
-
-  refreshDisplay();
-  if (!remote) {
-    applyPostDisplayHold(press, setScoreBButton_);
-  }
-}
-
-void ScoreController::handlePickleballSetScorePress(PressType press, bool initialDisplayA) {
-  if (press == PressType::None) {
-    return;
-  }
-
-  model_.advancePickleballSetScore(initialDisplayA);
+  model_.reset();
   refreshDisplay();
 }
 
 void ScoreController::update() {
-  localWeb_.update();
+  web_.update();
 
-  RemoteCommand webCommand;
-  while (localWeb_.poll(webCommand)) {
-    applyRemoteCommand(webCommand.button, webCommand.press);
+  ControlCommand command;
+  while (web_.poll(command)) {
+    applyPress(command.button, command.press, nullptr);
   }
 
-  const bool bothScoreButtonsPressed = scoreAButton_.isPressed() && scoreBButton_.isPressed();
-  if (bothScoreButtonsPressed) {
+  // Holding both score buttons opens the remote pairing window.
+  const bool pairingGesture =
+      button(ControlButton::ScoreA).isPressed() && button(ControlButton::ScoreB).isPressed();
+  if (pairingGesture) {
     suppressScoreButtons_ = true;
   }
-
-  RemoteCommand command;
-  while (remote_.poll(bothScoreButtonsPressed, command)) {
-    applyRemoteCommand(command.button, command.press);
+  remote_.update(pairingGesture);
+  while (remote_.poll(command)) {
+    applyPress(command.button, command.press, nullptr);
   }
 
-  const PressType scoreAPress = scoreAButton_.poll();
-  const PressType scoreBPress = scoreBButton_.poll();
+  updateLocalButtons();
+  updatePairingDisplay();
+
+  web_.setState({model_.score(Side::A), model_.score(Side::B),
+                 model_.setScore(Side::A), model_.setScore(Side::B),
+                 mode_ == Mode::Universal});
+}
+
+void ScoreController::updateLocalButtons() {
+  PressType presses[LOCAL_BUTTON_COUNT];
+  for (uint8_t i = 0; i < LOCAL_BUTTON_COUNT; ++i) {
+    presses[i] = buttons_[i].poll();
+  }
+
+  // The pairing gesture must not also count as score presses.
+  const uint8_t firstSetButton = static_cast<uint8_t>(ControlButton::SetScoreA);
   if (!suppressScoreButtons_) {
-    handleScoreAPress(scoreAPress);
-    handleScoreBPress(scoreBPress);
+    for (uint8_t i = 0; i < firstSetButton; ++i) {
+      applyPress(static_cast<ControlButton>(i), presses[i], &buttons_[i]);
+    }
   }
-  if (!scoreAButton_.isPressed() && !scoreBButton_.isPressed()) {
+  if (!button(ControlButton::ScoreA).isPressed() && !button(ControlButton::ScoreB).isPressed()) {
     suppressScoreButtons_ = false;
   }
-  handleSetScoreAPress(setScoreAButton_.poll());
-  handleSetScoreBPress(setScoreBButton_.poll());
+  for (uint8_t i = firstSetButton; i < LOCAL_BUTTON_COUNT; ++i) {
+    applyPress(static_cast<ControlButton>(i), presses[i], &buttons_[i]);
+  }
+}
 
+void ScoreController::updatePairingDisplay() {
   const bool pairingComplete = remote_.consumePairingComplete();
-  const bool pairingWindowOpen = remote_.isPairingWindowOpen();
-  if (pairingWindowOpen != pairingModeDisplayed_) {
-    pairingModeDisplayed_ = pairingWindowOpen;
+  const bool windowOpen = remote_.isPairingWindowOpen();
+  if (windowOpen != pairingWindowShown_) {
+    pairingWindowShown_ = windowOpen;
     if (!pairingComplete && !pairingFeedbackActive_) {
       refreshDisplay();
     }
@@ -203,37 +106,91 @@ void ScoreController::update() {
   if (pairingComplete) {
     display_.showPairingComplete();
     pairingFeedbackActive_ = true;
-    pairingFeedbackUntilMs_ = millis() + 1500;
+    pairingFeedbackEndsAtMs_ = millis() + PAIRING_FEEDBACK_MS;
   }
 
-  if (pairingFeedbackActive_ &&
-      static_cast<int32_t>(millis() - pairingFeedbackUntilMs_) >= 0) {
+  if (pairingFeedbackActive_ && static_cast<int32_t>(millis() - pairingFeedbackEndsAtMs_) >= 0) {
     pairingFeedbackActive_ = false;
     refreshDisplay();
   }
-
-  localWeb_.setScoreState(
-      model_.scoreA(), model_.scoreB(), model_.setScoreA(), model_.setScoreB(),
-      mode_ == ScoreboardMode::Universal);
 }
 
-void ScoreController::applyRemoteCommand(uint8_t button, PressType press) {
-  if (button == 4) {
+void ScoreController::refreshDisplay() {
+  if (pairingFeedbackActive_) {
+    display_.showPairingComplete();
+  } else if (remote_.isPairingWindowOpen()) {
+    display_.showPairingMode();
+  } else {
+    display_.drawAll(model_.score(Side::A), model_.score(Side::B),
+                     model_.setScore(Side::A), model_.setScore(Side::B));
+  }
+}
+
+void ScoreController::applyPress(ControlButton button, PressType press, const ButtonInput* source) {
+  if (press == PressType::None) {
+    return;
+  }
+
+  if (button == ControlButton::Mode) {
     if (press == PressType::Short) {
-      mode_ = mode_ == ScoreboardMode::Pickleball
-          ? ScoreboardMode::Universal
-          : ScoreboardMode::Pickleball;
+      toggleMode();
     }
     return;
   }
 
-  if (button == 0) {
-    handleScoreAPress(press, true);
-  } else if (button == 1) {
-    handleScoreBPress(press, true);
-  } else if (button == 2) {
-    handleSetScoreAPress(press, true);
-  } else if (button == 3) {
-    handleSetScoreBPress(press, true);
+  const Side side = sideOf(button);
+  const bool isSetScore = button == ControlButton::SetScoreA || button == ControlButton::SetScoreB;
+  if (isSetScore) {
+    applySetScorePress(side, press);
+  } else {
+    applyScorePress(side, press);
   }
+  refreshDisplay();
+
+  // Pickleball set presses are instant; the other presses hold the latch for local buttons.
+  const bool pickleballSetPress = isSetScore && mode_ == Mode::Pickleball;
+  if (source != nullptr && !pickleballSetPress) {
+    applyPostDisplayHold(press, *source);
+  }
+}
+
+void ScoreController::applyScorePress(Side side, PressType press) {
+  if (press == PressType::Short) {
+    model_.incrementScore(side);
+  } else if (press == PressType::Medium) {
+    model_.decrementScore(side);
+  } else {
+    model_.resetScore(side);
+  }
+}
+
+void ScoreController::applySetScorePress(Side side, PressType press) {
+  if (mode_ == Mode::Pickleball) {
+    // Any press advances the display; holding for over 3 seconds clears it for the next game.
+    if (press == PressType::Long) {
+      model_.resetPickleballSetScore();
+    } else {
+      model_.advancePickleballSetScore(side);
+    }
+  } else if (press == PressType::Short) {
+    model_.incrementSetScore(side);
+  } else if (press == PressType::Medium) {
+    model_.decrementSetScore(side);
+  } else {
+    model_.resetSetScore(side);
+  }
+}
+
+void ScoreController::applyPostDisplayHold(PressType press, const ButtonInput& source) {
+  if (press == PressType::Short) {
+    display_.holdShortPress();
+  } else if (press == PressType::Medium) {
+    display_.holdMediumPress();
+  } else if (press == PressType::Long) {
+    display_.holdUntilReleased(source.pin(), source.isAnalogMode());
+  }
+}
+
+void ScoreController::toggleMode() {
+  mode_ = mode_ == Mode::Pickleball ? Mode::Universal : Mode::Pickleball;
 }
