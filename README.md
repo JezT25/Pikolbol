@@ -73,6 +73,23 @@ Remote firmware (`RemoteController/`, a separate sketch):
 - score_A and score_B: 0 to 99
 - set_score_A and set_score_B in universal mode: 0 to 10, where 10 displays off
 
+## Buzzer Feedback
+
+- The buzzer shares D4 with the display latch.
+- Power-up: ascending 600 Hz, 900 Hz, and 1200 Hz startup tones.
+- Short press: one 150 ms beep.
+- Medium press: two 150 ms beeps.
+- Long local press: buzzer stays active until the physical button is released.
+- Remote long press: 300 ms beep.
+- Pickleball set-score press: one short beep.
+- Mode change: two-beep feedback.
+- Pairing started: two-beep feedback.
+- Pairing completed: three-beep feedback.
+
+Because D4 is shared by the buzzer and display latch, normal display updates
+continue to use D4 as the latch signal. The startup pitch sequence runs before
+normal display operation begins.
+
 ## ESP-NOW Remote Controller
 
 The standalone remote firmware is in `RemoteController/RemoteController.ino`.

@@ -100,11 +100,15 @@ void ScoreController::updatePairingDisplay() {
     pairingWindowShown_ = windowOpen;
     if (!pairingComplete && !pairingFeedbackActive_) {
       refreshDisplay();
+      if (windowOpen) {
+        display_.holdMediumPress();
+      }
     }
   }
 
   if (pairingComplete) {
     display_.showPairingComplete();
+    display_.holdTriplePress();
     pairingFeedbackActive_ = true;
     pairingFeedbackEndsAtMs_ = millis() + PAIRING_FEEDBACK_MS;
   }
@@ -134,6 +138,7 @@ void ScoreController::applyPress(ControlButton button, PressType press, const Bu
   if (button == ControlButton::Mode) {
     if (press == PressType::Short) {
       toggleMode();
+      display_.holdMediumPress();
     }
     return;
   }
@@ -147,17 +152,19 @@ void ScoreController::applyPress(ControlButton button, PressType press, const Bu
   }
   refreshDisplay();
 
-  // Pickleball set presses are instant. All other presses beep whether they
-  // came from a physical button or the remote.
+  // Pickleball set presses get a short confirmation beep. All other presses
+  // use the standard local or remote feedback behavior.
   const bool pickleballSetPress = isSetScore && mode_ == Mode::Pickleball;
-  if (!pickleballSetPress) {
-    if (source != nullptr) {
-      applyPostDisplayHold(press, *source);
-    } else if (press == PressType::Short) {
-      display_.holdShortPress();
-    } else if (press == PressType::Medium) {
-      display_.holdMediumPress();
-    }
+  if (pickleballSetPress) {
+    display_.holdShortPress();
+  } else if (source != nullptr) {
+    applyPostDisplayHold(press, *source);
+  } else if (press == PressType::Short) {
+    display_.holdShortPress();
+  } else if (press == PressType::Medium) {
+    display_.holdMediumPress();
+  } else if (press == PressType::Long) {
+    display_.holdLongPressFeedback();
   }
 }
 

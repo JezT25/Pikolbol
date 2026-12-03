@@ -12,6 +12,23 @@ void DisplayDriver::begin() {
 
   pinMode(cfg::LATCH_PIN, OUTPUT);
   setLatchHighIdle();
+  startupTone();
+}
+
+void DisplayDriver::startupTone() {
+  tone(cfg::LATCH_PIN, 600, 120);
+  delay(170);
+  noTone(cfg::LATCH_PIN);
+
+  tone(cfg::LATCH_PIN, 900, 120);
+  delay(170);
+  noTone(cfg::LATCH_PIN);
+
+  tone(cfg::LATCH_PIN, 1200, 150);
+  delay(200);
+  noTone(cfg::LATCH_PIN);
+
+  setLatchHighIdle();
 }
 
 void DisplayDriver::setDataBus(uint8_t value) {
@@ -77,6 +94,20 @@ void DisplayDriver::holdMediumPress() {
   delay(cfg::POST_UPDATE_HOLD_MS);
   digitalWrite(cfg::LATCH_PIN, LOW);
   delay(cfg::POST_UPDATE_HOLD_MS);
+  setLatchHighIdle();
+}
+
+void DisplayDriver::holdTriplePress() {
+  holdShortPress();
+  delay(cfg::POST_UPDATE_HOLD_MS);
+  holdShortPress();
+  delay(cfg::POST_UPDATE_HOLD_MS);
+  holdShortPress();
+}
+
+void DisplayDriver::holdLongPressFeedback() {
+  digitalWrite(cfg::LATCH_PIN, LOW);
+  delay(300);
   setLatchHighIdle();
 }
 

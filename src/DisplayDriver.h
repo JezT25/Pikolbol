@@ -15,7 +15,10 @@ public:
   // Post-action hold behavior from the specification.
   void holdShortPress();
   void holdMediumPress();
+  void holdTriplePress();
+  void holdLongPressFeedback();
   void holdUntilReleased(uint8_t releasePin, bool analogRelease = false);
+  void startupTone();
 
 private:
   void setDataBus(uint8_t value);
