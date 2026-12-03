@@ -147,10 +147,17 @@ void ScoreController::applyPress(ControlButton button, PressType press, const Bu
   }
   refreshDisplay();
 
-  // Pickleball set presses are instant; the other presses hold the latch for local buttons.
+  // Pickleball set presses are instant. All other presses beep whether they
+  // came from a physical button or the remote.
   const bool pickleballSetPress = isSetScore && mode_ == Mode::Pickleball;
-  if (source != nullptr && !pickleballSetPress) {
-    applyPostDisplayHold(press, *source);
+  if (!pickleballSetPress) {
+    if (source != nullptr) {
+      applyPostDisplayHold(press, *source);
+    } else if (press == PressType::Short) {
+      display_.holdShortPress();
+    } else if (press == PressType::Medium) {
+      display_.holdMediumPress();
+    }
   }
 }
 
