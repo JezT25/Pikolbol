@@ -26,8 +26,15 @@ constexpr uint8_t COMMAND_MAX_TRIES = 8;
 
 // Must match cfg::RADIO_CHANNEL on the scoreboard.
 constexpr uint8_t RADIO_CHANNEL = 1;
-// The radio is the main power draw, so it is switched off whenever the remote is idle.
+// The radio is switched off after 3 seconds without activity.
 constexpr uint32_t RADIO_IDLE_TIMEOUT_MS = 3000;
+
+// After this many idle minutes, suspend the CPU in forced light sleep.
+// Any of the five existing active-low button inputs wakes the remote.
+// Set to 0 to disable automatic light sleep.
+constexpr uint16_t REMOTE_IDLE_SLEEP_TIMEOUT_MINUTES = 3;
+constexpr uint32_t REMOTE_IDLE_SLEEP_TIMEOUT_MS =
+    static_cast<uint32_t>(REMOTE_IDLE_SLEEP_TIMEOUT_MINUTES) * 60UL * 1000UL;
 
 constexpr uint16_t BATTERY_SAMPLE_INTERVAL_MS = 500;
 constexpr uint16_t BATTERY_SLOW_BLINK_MS = 1000;

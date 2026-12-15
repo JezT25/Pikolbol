@@ -29,7 +29,9 @@ ButtonInput& ScoreController::button(ControlButton id) {
 void ScoreController::begin() {
   display_.begin();
   access_point::begin();
-  web_.begin();
+  if (cfg::ENABLE_LOCAL_WEB) {
+    web_.begin();
+  }
   remote_.begin();
 
   for (ButtonInput& input : buttons_) {
@@ -46,11 +48,15 @@ void ScoreController::begin() {
 }
 
 void ScoreController::update() {
-  web_.update();
+  if (cfg::ENABLE_LOCAL_WEB) {
+    web_.update();
+  }
 
   ControlCommand command;
-  while (web_.poll(command)) {
-    applyPress(command.button, command.press, nullptr);
+  if (cfg::ENABLE_LOCAL_WEB) {
+    while (web_.poll(command)) {
+      applyPress(command.button, command.press, nullptr);
+    }
   }
 
   // Poll and debounce the local buttons before evaluating the pairing gesture.
@@ -75,9 +81,11 @@ void ScoreController::update() {
   updateLocalButtons(localPresses);
   updatePairingDisplay();
 
-  web_.setState({model_.score(Side::A), model_.score(Side::B),
-                 model_.setScore(Side::A), model_.setScore(Side::B),
-                 mode_ == Mode::Universal});
+  if (cfg::ENABLE_LOCAL_WEB) {
+    web_.setState({model_.score(Side::A), model_.score(Side::B),
+                   model_.setScore(Side::A), model_.setScore(Side::B),
+                   mode_ == Mode::Universal});
+  }
 }
 
 void ScoreController::updateLocalButtons(const PressType* presses) {

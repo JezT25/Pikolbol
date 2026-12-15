@@ -46,6 +46,10 @@ constexpr unsigned long ANALOG_SAMPLE_INTERVAL_MS = 10;
 // ESP-NOW and the scoreboard's access point must share this radio channel.
 constexpr uint8_t RADIO_CHANNEL = 1;
 
+// Set false for a battery test without the Wi-Fi hotspot/web page.
+// ESP-NOW remote control remains enabled.
+constexpr bool ENABLE_LOCAL_WEB = true;
+
 // Shared input handling timings
 constexpr unsigned long DEBOUNCE_MS = 30;
 constexpr unsigned long SHORT_PRESS_MAX_MS = 500;

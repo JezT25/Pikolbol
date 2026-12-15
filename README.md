@@ -124,10 +124,13 @@ LED, wire D0 through a current-limiting resistor to the LED and then GND; D0 is
 a logic output, not a power supply for a buzzer or other load.
 
 To save battery, the remote switches its radio off after 3 seconds without
-button activity (`RADIO_IDLE_TIMEOUT_MS`) and switches it back on at the next
-button press. The press that wakes the radio is still sent, but it may reach
-the scoreboard a fraction of a second late. Further savings (deep sleep) would
-need a button wired to RST, which this wiring does not have.
+button activity (`RADIO_IDLE_TIMEOUT_MS`). After a further idle period set by
+`REMOTE_IDLE_SLEEP_TIMEOUT_MINUTES` (3 minutes by default; 0 disables it), the
+CPU enters forced light sleep. Any of the five existing active-low button inputs
+wakes the remote, with no rewiring; the button press that wakes it is retained
+and sent normally. This is light sleep, not ESP8266 deep sleep: timed deep-sleep
+wake requires GPIO16 connected to RST, and deep sleep cannot wake directly from
+these buttons without extra hardware.
 
 To pair, hold the scoreboard's local score-A and score-B buttons together for
 five seconds to open a 60-second pairing window. During that window, hold the
@@ -165,6 +168,10 @@ holding either set button for over 3 seconds clears it for the next game. The se
 buttons follow the active scoreboard mode. Web and ESP-NOW inputs use the same
 score controller, and the access point uses Wi-Fi channel 1 (`cfg::RADIO_CHANNEL`)
 so it matches the ESP-NOW radio channel.
+
+For a scoreboard battery test without the hotspot and phone web page, set
+`ENABLE_LOCAL_WEB = false` in `src/Config.h`. ESP-NOW remote control remains
+active on the configured channel. Set it back to `true` to restore the hotspot.
 
 ## Display Protocol (Per Digit)
 

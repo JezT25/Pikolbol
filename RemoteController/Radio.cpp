@@ -163,6 +163,35 @@ bool isOn() {
   return powered;
 }
 
+bool readyForLightSleep() {
+  return !powered && !espNowReady && queueCount == 0;
+}
+
+void sleepUntilButtonPress() {
+  if (!readyForLightSleep()) {
+    return;
+  }
+
+  // Wi-Fi must be fully off for forced light sleep. ESP-NOW is reinitialized
+  // by start() after a button wakes the CPU.
+  WiFi.mode(WIFI_OFF);
+  asleep = false;
+
+  // Turn off the battery indicator LED while the remote is asleep.
+  digitalWrite(config::BATTERY_LED_PIN, LOW);
+
+  wifi_fpm_set_sleep_type(LIGHT_SLEEP_T);
+  for (uint8_t i = 0; i < config::BUTTON_COUNT; ++i) {
+    gpio_pin_wakeup_enable(
+        GPIO_ID_PIN(config::BUTTON_PINS[i]), GPIO_PIN_INTR_LOLEVEL);
+  }
+
+  wifi_fpm_open();
+  wifi_fpm_do_sleep(0xFFFFFFF);
+  delay(10);  // Required by the ESP8266 core to enter forced light sleep.
+  wifi_fpm_close();
+}
+
 void start() {
   if (powered) {
     return;
@@ -178,6 +207,7 @@ void start() {
   WiFi.disconnect();
   wifi_set_channel(config::RADIO_CHANNEL);
   powered = true;
+  lastActivityMs = millis();
 
   if (esp_now_init() != 0) {
     return;
