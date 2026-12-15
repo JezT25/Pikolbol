@@ -100,15 +100,11 @@ void ScoreController::updatePairingDisplay() {
     pairingWindowShown_ = windowOpen;
     if (!pairingComplete && !pairingFeedbackActive_) {
       refreshDisplay();
-      if (windowOpen) {
-        display_.holdMediumPress();
-      }
     }
   }
 
   if (pairingComplete) {
     display_.showPairingComplete();
-    display_.holdTriplePress();
     pairingFeedbackActive_ = true;
     pairingFeedbackEndsAtMs_ = millis() + PAIRING_FEEDBACK_MS;
   }
