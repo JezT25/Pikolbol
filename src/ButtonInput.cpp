@@ -89,6 +89,10 @@ bool ButtonInput::isPressed() const {
   return readPressedRaw();
 }
 
+bool ButtonInput::isStablePressed() const {
+  return stablePressed_;
+}
+
 uint8_t ButtonInput::pin() const {
   return pin_;
 }

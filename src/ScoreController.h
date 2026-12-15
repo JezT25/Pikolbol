@@ -39,7 +39,7 @@ private:
 
   ButtonInput& button(ControlButton id);
   void refreshDisplay();
-  void updateLocalButtons();
+  void updateLocalButtons(const PressType* presses);
   void updatePairingDisplay();
 
   // source is the local button that produced the press, or nullptr for remote and web.

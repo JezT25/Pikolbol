@@ -15,6 +15,8 @@ public:
   void begin();
   PressType poll();
   bool isPressed() const;
+  // Debounced state, updated by poll().
+  bool isStablePressed() const;
   uint8_t pin() const;
   bool isAnalogMode() const;
 

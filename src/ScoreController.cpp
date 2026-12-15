@@ -53,9 +53,17 @@ void ScoreController::update() {
     applyPress(command.button, command.press, nullptr);
   }
 
-  // Holding both score buttons opens the remote pairing window.
+  // Poll and debounce the local buttons before evaluating the pairing gesture.
+  // A brief raw GPIO fluctuation must not restart the five-second timer.
+  PressType localPresses[LOCAL_BUTTON_COUNT];
+  for (uint8_t i = 0; i < LOCAL_BUTTON_COUNT; ++i) {
+    localPresses[i] = buttons_[i].poll();
+  }
+
+  // Holding both debounced score buttons opens the remote pairing window.
   const bool pairingGesture =
-      button(ControlButton::ScoreA).isPressed() && button(ControlButton::ScoreB).isPressed();
+      button(ControlButton::ScoreA).isStablePressed() &&
+      button(ControlButton::ScoreB).isStablePressed();
   if (pairingGesture) {
     suppressScoreButtons_ = true;
   }
@@ -64,7 +72,7 @@ void ScoreController::update() {
     applyPress(command.button, command.press, nullptr);
   }
 
-  updateLocalButtons();
+  updateLocalButtons(localPresses);
   updatePairingDisplay();
 
   web_.setState({model_.score(Side::A), model_.score(Side::B),
@@ -72,11 +80,7 @@ void ScoreController::update() {
                  mode_ == Mode::Universal});
 }
 
-void ScoreController::updateLocalButtons() {
-  PressType presses[LOCAL_BUTTON_COUNT];
-  for (uint8_t i = 0; i < LOCAL_BUTTON_COUNT; ++i) {
-    presses[i] = buttons_[i].poll();
-  }
+void ScoreController::updateLocalButtons(const PressType* presses) {
 
   // The pairing gesture must not also count as score presses.
   const uint8_t firstSetButton = static_cast<uint8_t>(ControlButton::SetScoreA);
@@ -85,7 +89,8 @@ void ScoreController::updateLocalButtons() {
       applyPress(static_cast<ControlButton>(i), presses[i], &buttons_[i]);
     }
   }
-  if (!button(ControlButton::ScoreA).isPressed() && !button(ControlButton::ScoreB).isPressed()) {
+  if (!button(ControlButton::ScoreA).isStablePressed() &&
+      !button(ControlButton::ScoreB).isStablePressed()) {
     suppressScoreButtons_ = false;
   }
   for (uint8_t i = firstSetButton; i < LOCAL_BUTTON_COUNT; ++i) {
